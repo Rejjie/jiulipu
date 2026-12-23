@@ -94,3 +94,12 @@ func TestLevelMinAbsurdValue(t *testing.T) {
 		}
 	}
 }
+
+func TestStoryTemperature(t *testing.T) {
+	cases := map[int]float64{LevelOne: 1.3, LevelTwo: 1.5, LevelThree: 1.7}
+	for level, want := range cases {
+		if got := StoryTemperature(level); got != want {
+			t.Fatalf("StoryTemperature(%d) = %v，期望 %v", level, got, want)
+		}
+	}
+}

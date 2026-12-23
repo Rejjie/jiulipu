@@ -1,4 +1,4 @@
-// Package service 承载业务逻辑，本阶段只有配额查询。
+// Package service 承载配额、生成锁与故事生成编排等业务逻辑。
 package service
 
 import (
@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Rejjie/jiulipu/apps/api/internal/models"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
+
+	"github.com/Rejjie/jiulipu/apps/api/internal/models"
 )
 
 const usageDateLayout = "2006-01-02"
@@ -25,42 +27,32 @@ type Quota struct {
 	Reserved  int    `json:"reserved"`
 }
 
-// QuotaService 负责设备建档与每日配额查询。
+// QuotaService 负责设备建档与每日配额查询。MySQL 是 used 的真相源，
+// Redis 只提供预占数与 TTL 不超过 5s 的 used 短缓存。
 type QuotaService struct {
 	db    *gorm.DB
+	redis *redis.Client
 	limit int
 	now   func() time.Time
 }
 
-// NewQuotaService 构造配额服务。
-func NewQuotaService(db *gorm.DB, dailyLimit int) *QuotaService {
-	return &QuotaService{db: db, limit: dailyLimit, now: time.Now}
+// NewQuotaService 构造配额服务；redisClient 为 nil 表示 Redis 不可用。
+func NewQuotaService(db *gorm.DB, redisClient *redis.Client, dailyLimit int) *QuotaService {
+	return &QuotaService{db: db, redis: redisClient, limit: dailyLimit, now: time.Now}
 }
 
 // GetQuota 返回设备今日配额；设备不存在时先建档。
 func (s *QuotaService) GetQuota(ctx context.Context, deviceKey string) (Quota, error) {
-	if err := s.touchDevice(ctx, deviceKey); err != nil {
+	if err := touchDeviceRow(ctx, s.db, deviceKey); err != nil {
 		return Quota{}, err
 	}
 
 	date := s.Today()
-	var usage models.DailyUsage
-	err := s.db.WithContext(ctx).
-		Where("device_id = ? AND usage_date = ?", deviceKey, date).
-		Take(&usage).Error
-
-	used := 0
-	switch {
-	case err == nil:
-		used = int(usage.UsedCount)
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		used = 0
-	default:
-		return Quota{}, fmt.Errorf("读取今日用量失败: %w", err)
+	used, err := s.usedToday(ctx, deviceKey, date)
+	if err != nil {
+		return Quota{}, err
 	}
-
-	// 本阶段没有预占机制，reserved 恒为 0；阶段 2 接入 Redis 预占后改读真实值。
-	const reserved = 0
+	reserved := s.reservedToday(ctx, deviceKey, date)
 
 	return Quota{
 		Date:      date,
@@ -76,16 +68,60 @@ func (s *QuotaService) Today() string {
 	return TodayString(s.now(), UsageLocation)
 }
 
-func (s *QuotaService) touchDevice(ctx context.Context, deviceKey string) error {
+// usedToday 优先读 Redis 短缓存，未命中回源 MySQL 并回填。
+func (s *QuotaService) usedToday(ctx context.Context, deviceKey, date string) (int, error) {
+	if s.redis != nil {
+		if used, err := s.redis.Get(ctx, usedCacheKey(deviceKey, date)).Int(); err == nil {
+			return used, nil
+		}
+	}
+	used, err := usedCountFromDB(ctx, s.db, deviceKey, date)
+	if err != nil {
+		return 0, err
+	}
+	if s.redis != nil {
+		_ = s.redis.Set(ctx, usedCacheKey(deviceKey, date), used, usedCacheTTL).Err()
+	}
+	return used, nil
+}
+
+// reservedToday 读取 Redis 中的有效预占数；Redis 不可用时按 0 处理。
+func (s *QuotaService) reservedToday(ctx context.Context, deviceKey, date string) int {
+	if s.redis == nil {
+		return 0
+	}
+	reserved, err := s.redis.Get(ctx, reservationKey(deviceKey, date)).Int()
+	if err != nil {
+		return 0
+	}
+	return reserved
+}
+
+func touchDeviceRow(ctx context.Context, db *gorm.DB, deviceKey string) error {
 	// 唯一键 uk_devices_device_id 兜底，重复请求只更新 last_seen_at，不产生新行。
 	const statement = "INSERT INTO devices (device_id, created_at, last_seen_at) " +
 		"VALUES (?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)) " +
 		"ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(3)"
 
-	if err := s.db.WithContext(ctx).Exec(statement, deviceKey).Error; err != nil {
+	if err := db.WithContext(ctx).Exec(statement, deviceKey).Error; err != nil {
 		return fmt.Errorf("写入设备记录失败: %w", err)
 	}
 	return nil
+}
+
+func usedCountFromDB(ctx context.Context, db *gorm.DB, deviceKey, date string) (int, error) {
+	var usage models.DailyUsage
+	err := db.WithContext(ctx).
+		Where("device_id = ? AND usage_date = ?", deviceKey, date).
+		Take(&usage).Error
+	switch {
+	case err == nil:
+		return int(usage.UsedCount), nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return 0, nil
+	default:
+		return 0, fmt.Errorf("读取今日用量失败: %w", err)
+	}
 }
 
 // TodayString 按指定时区格式化自然日。

@@ -9,16 +9,30 @@ import (
 
 // 错误码，与 docs/API_CONTRACT.md 第 7 节保持一致。
 const (
-	CodeOK              = "OK"
-	CodeInvalidDeviceID = "INVALID_DEVICE_ID"
-	CodeInternalError   = "INTERNAL_ERROR"
+	CodeOK                   = "OK"
+	CodeInvalidDeviceID      = "INVALID_DEVICE_ID"
+	CodeInvalidTier          = "INVALID_TIER"
+	CodeDigitsInvalid        = "DIGITS_INVALID"
+	CodeQuotaExceeded        = "QUOTA_EXCEEDED"
+	CodeGenerationInProgress = "GENERATION_IN_PROGRESS"
+	CodeUpstreamError        = "UPSTREAM_ERROR"
+	CodeStreamAborted        = "STREAM_ABORTED"
+	CodeContentInvalid       = "CONTENT_INVALID"
+	CodeInternalError        = "INTERNAL_ERROR"
 )
 
 // 面向用户的中文提示，禁止技术黑话。
 const (
-	MessageOK              = "ok"
-	MessageInvalidDeviceID = "设备标识异常，请刷新页面后重试"
-	MessageInternalError   = "服务开小差了，请稍后重试"
+	MessageOK                   = "ok"
+	MessageInvalidDeviceID      = "设备标识异常，请刷新页面后重试"
+	MessageInvalidTier          = "档位不正确，请重新选择"
+	MessageDigitsInvalid        = "数字串不正确，请重新摇一串"
+	MessageQuotaExceeded        = "今日免费次数已用完，明天再来"
+	MessageGenerationInProgress = "上一个故事还在生成，稍等一下"
+	MessageUpstreamError        = "生成服务暂时不可用，请重试"
+	MessageStreamAborted        = "连接中断了，请重试"
+	MessageContentInvalid       = "这次没写好，请再试一次"
+	MessageInternalError        = "服务开小差了，请稍后重试"
 )
 
 // Envelope 非流式接口统一响应包装。

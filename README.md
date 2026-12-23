@@ -28,6 +28,9 @@ jiulipu/
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `DEEPSEEK_API_KEY` | 生产必填 | 仅后端持有；留空时使用 mock provider |
+| `DEEPSEEK_BASE_URL` | 否 | DeepSeek 接口地址，默认 `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | 否 | 模型标识，默认 `deepseek-chat` |
+| `MOCK_STORY_DROP_DIGITS` | 否 | mock 生成时故意漏数字，仅用于验证“失败不扣次数” |
 | `MYSQL_DSN` | 是 | MySQL 连接串，MySQL 是唯一真相源 |
 | `REDIS_URL` | 是 | Redis 连接串，仅用于配额预占、限流、生成锁、quota 短缓存 |
 | `DAILY_LIMIT` | 否 | 每设备每日免费次数，默认 5 |
@@ -72,8 +75,8 @@ curl "http://localhost:3001/api/quota?deviceKey=test"
 | --- | --- | --- |
 | 0 | 仓库骨架与四份规格文档 | 已完成 |
 | 1 | 后端骨架：配置、DB/Redis 连接、`/health`、`/api/quota` | 已完成 |
-| 2 | 配额：预占与失败回滚 | 待开始 |
-| 3 | 提示词拼装与 DeepSeek 流式生成、SSE | 待开始 |
+| 2 | 配额：Redis Lua 预占与失败回滚 | 已完成 |
+| 3 | 提示词拼装与 DeepSeek 流式生成、`/api/story/stream` SSE | 已完成 |
 | 4 | 历史与分享：`/api/history`、`/api/story/:id`、`/api/share` | 待开始 |
 | 5 | 前端首页：三档数字生成、摇号交互、流式故事渲染 | 待开始 |
 | 6 | 联调、E2E 验收、限额与失败不扣次数验证 | 待开始 |

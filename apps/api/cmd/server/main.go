@@ -17,6 +17,7 @@ import (
 	"github.com/Rejjie/jiulipu/apps/api/internal/api"
 	"github.com/Rejjie/jiulipu/apps/api/internal/config"
 	"github.com/Rejjie/jiulipu/apps/api/internal/service"
+	"github.com/Rejjie/jiulipu/apps/api/internal/services"
 	"github.com/Rejjie/jiulipu/apps/api/internal/store"
 )
 
@@ -55,11 +56,21 @@ func main() {
 		logger.Warn("Redis 不可用，本次启动跳过 Redis 能力", "error", err)
 	}
 
-	quotaService := service.NewQuotaService(db, cfg.DailyLimit)
+	// 缺 DEEPSEEK_API_KEY 时走 mock，密钥只在内存中传递，不落日志。
+	var generator services.StoryGenerator
+	if cfg.HasDeepSeekKey {
+		generator = services.NewDeepSeekGenerator(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel)
+	} else {
+		generator = services.NewMockGenerator(cfg.MockDropDigits)
+	}
+
+	quotaService := service.NewQuotaService(db, redisClient, cfg.DailyLimit)
+	storyService := service.NewStoryService(db, redisClient, generator, cfg.DailyLimit)
 
 	router := api.NewRouter(api.Deps{
 		Config: cfg,
 		Quota:  quotaService,
+		Story:  storyService,
 		Health: api.HealthProbe{
 			DB:             db,
 			Redis:          redisClient,
@@ -80,6 +91,7 @@ func main() {
 			"autoMigrate", cfg.AutoMigrate,
 			"corsOrigins", cfg.CORSOrigins,
 			"redis", redisClient != nil,
+			"provider", generator.Model(),
 		)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP 服务异常退出", "error", err)

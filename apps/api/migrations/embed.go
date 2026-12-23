@@ -7,3 +7,9 @@ import _ "embed"
 //
 //go:embed 000001_init.up.sql
 var InitUp string
+
+// DeviceTotalShakesUp 000002 devices 增加累计摇号次数（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000002_device_total_shakes.up.sql
+var DeviceTotalShakesUp string

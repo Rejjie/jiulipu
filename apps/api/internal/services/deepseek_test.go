@@ -1,0 +1,112 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
+	var gotPath, gotAuth, gotStream string
+	var gotModel string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		var body struct {
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotModel = body.Model
+		gotStream = "false"
+		if body.Stream {
+			gotStream = "true"
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		chunks := []string{
+			"data: {\"choices\":[{\"delta\":{\"content\":\"深夜的\"}}]}\n\n",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"街区\"}}]}\n\n",
+			"data: [DONE]\n\n",
+		}
+		for _, chunk := range chunks {
+			_, _ = io.WriteString(w, chunk)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+
+	generator := NewDeepSeekGenerator("unit-test-key", server.URL, "")
+	var deltas []string
+	story, err := generator.Stream(context.Background(), StoryRequest{
+		SystemPrompt: "system",
+		UserPrompt:   "user",
+		Temperature:  1.3,
+	}, func(text string) error {
+		deltas = append(deltas, text)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Stream() 返回错误: %v", err)
+	}
+	if story != "深夜的街区" {
+		t.Fatalf("Stream() = %q，期望 %q", story, "深夜的街区")
+	}
+	if strings.Join(deltas, "") != story {
+		t.Fatalf("增量拼接 = %q，期望 %q", strings.Join(deltas, ""), story)
+	}
+	if gotPath != "/chat/completions" {
+		t.Fatalf("请求路径 = %q，期望 /chat/completions", gotPath)
+	}
+	if gotAuth != "Bearer unit-test-key" {
+		t.Fatalf("Authorization = %q，期望 Bearer unit-test-key", gotAuth)
+	}
+	if gotModel != DefaultDeepSeekModel {
+		t.Fatalf("model = %q，期望 %q", gotModel, DefaultDeepSeekModel)
+	}
+	if gotStream != "true" {
+		t.Fatalf("stream = %q，期望 true", gotStream)
+	}
+}
+
+func TestDeepSeekGenerateReadsMessageContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"重试后的正文"}}]}`)
+	}))
+	defer server.Close()
+
+	generator := NewDeepSeekGenerator("unit-test-key", server.URL, "custom-model")
+	story, err := generator.Generate(context.Background(), StoryRequest{
+		SystemPrompt: "system",
+		UserPrompt:   "user",
+		Temperature:  1.5,
+	})
+	if err != nil {
+		t.Fatalf("Generate() 返回错误: %v", err)
+	}
+	if story != "重试后的正文" {
+		t.Fatalf("Generate() = %q，期望 %q", story, "重试后的正文")
+	}
+	if generator.Model() != "custom-model" {
+		t.Fatalf("Model() = %q，期望 custom-model", generator.Model())
+	}
+}
+
+func TestDeepSeekStreamReturnsErrorOnNon200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+
+	generator := NewDeepSeekGenerator("unit-test-key", server.URL, "")
+	if _, err := generator.Stream(context.Background(), StoryRequest{}, nil); err == nil {
+		t.Fatal("上游返回 429 时应返回错误")
+	}
+}

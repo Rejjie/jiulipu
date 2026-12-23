@@ -20,13 +20,17 @@ const (
 
 // Config 服务运行期配置。
 type Config struct {
-	Port           int
-	MySQLDSN       string
-	RedisURL       string
-	DailyLimit     int
-	CORSOrigins    []string
-	AutoMigrate    bool
-	HasDeepSeekKey bool
+	Port            int
+	MySQLDSN        string
+	RedisURL        string
+	DailyLimit      int
+	CORSOrigins     []string
+	AutoMigrate     bool
+	HasDeepSeekKey  bool
+	DeepSeekAPIKey  string
+	DeepSeekBaseURL string
+	DeepSeekModel   string
+	MockDropDigits  bool
 }
 
 // Load 读取环境变量并校验；MYSQL_DSN 为唯一必填项，缺失时服务不启动。
@@ -66,7 +70,12 @@ func Load() (Config, error) {
 
 	cfg.AutoMigrate = isTruthy(os.Getenv("AUTO_MIGRATE"))
 	// 只判断是否存在，不读取、不记录、不落库密钥内容。
-	cfg.HasDeepSeekKey = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) != ""
+	cfg.DeepSeekAPIKey = strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
+	cfg.HasDeepSeekKey = cfg.DeepSeekAPIKey != ""
+	cfg.DeepSeekBaseURL = strings.TrimSpace(os.Getenv("DEEPSEEK_BASE_URL"))
+	cfg.DeepSeekModel = strings.TrimSpace(os.Getenv("DEEPSEEK_MODEL"))
+	// mock 生成器故意漏数字，仅用于验证“失败不扣次数”，默认关闭。
+	cfg.MockDropDigits = isTruthy(os.Getenv("MOCK_STORY_DROP_DIGITS"))
 
 	return cfg, nil
 }

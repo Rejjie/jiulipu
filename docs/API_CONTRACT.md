@@ -135,6 +135,8 @@ Base URL：`http://localhost:3001`（本地）；所有业务接口前缀 `/api`
 | `totalShakes` | int | 是 | ≥1；仅作参考，后端以自身累计值为准 |
 | `totalGenerations` | int | 是 | ≥0；仅作参考，后端以 MySQL 为准 |
 
+> 兼容别名：`deviceKey`（`X-Device-Id` 缺失时回落）、`numbers`（`digits` 别名）、`shakeCount`（`totalShakes` 别名）。`format` 为保留字段，当前不改变响应结构。
+
 **响应头（成功建立流）**
 
 ```
@@ -161,7 +163,7 @@ event: delta
 data: {"text":"电梯在 7 点整"}
 
 event: done
-data: {"storyId":"aB3dK9mQ2xY7","level":2,"levelName":"开始失控","absurdValue":42,"coverage":1,"chars":612,"remaining":2,"createdAt":"2026-12-24T10:00:12+08:00"}
+data: {"storyId":"aB3dK9mQ2xY7","level":2,"levelName":"开始失控","absurdValue":42,"coverage":1,"chars":612,"remaining":2,"createdAt":"2026-12-24T10:00:12+08:00","story":"那天 233 号楼的电梯在 7 点整……","segments":[{"type":"text","text":"那天 "},{"type":"num","text":"233"},{"type":"text","text":" 号楼的电梯在 "},{"type":"num","text":"7"},{"type":"text","text":" 点整……"}]}
 ```
 
 **SSE 事件（失败）**
@@ -185,6 +187,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `delta` | `text` | 增量文本片段，前端按序拼接 |
 | `done` | `coverage` | 数字覆盖率（0–1），成功恒为 1 |
 | `done` | `chars` | 故事字符数（≤1500） |
+| `done` | `story` | 完整正文；前端以本字段覆盖 `delta` 拼接结果（重试成功时尤为必要） |
+| `done` | `segments` | 正文按数字切分后的片段数组，`type` 为 `text` / `num` |
 | `error` | `code` | 错误码，见第 7 节 |
 | `error` | `quotaRefunded` | 是否已释放预占（恒为 true） |
 

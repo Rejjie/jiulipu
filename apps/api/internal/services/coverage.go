@@ -101,3 +101,16 @@ func FindExtraNumbers(story string, numbers []int) []int {
 func ContainsChineseNumeral(story string) bool {
 	return strings.ContainsAny(story, chineseNumeralChars)
 }
+
+// metaNarrativeKeywords 元叙事/自指关键词，见 docs/PROMPT_SPEC.md 7.1，可增不可减。
+var metaNarrativeKeywords = []string{"这是一个故事", "故事到此", "作为作者", "以上内容", "本故事"}
+
+// ContainsMetaNarrative 判断正文是否出现元叙事或自指表达。
+func ContainsMetaNarrative(story string) bool {
+	for _, keyword := range metaNarrativeKeywords {
+		if strings.Contains(story, keyword) {
+			return true
+		}
+	}
+	return false
+}

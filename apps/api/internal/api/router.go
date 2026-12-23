@@ -21,6 +21,7 @@ const RequestIDHeader = "X-Request-Id"
 type Deps struct {
 	Config config.Config
 	Quota  *service.QuotaService
+	Story  *service.StoryService
 	Health HealthProbe
 }
 
@@ -33,6 +34,7 @@ func NewRouter(deps Deps) *gin.Engine {
 
 	apiGroup := router.Group("/api")
 	apiGroup.GET("/quota", QuotaHandler(deps.Quota))
+	apiGroup.POST("/story/stream", StoryStreamHandler(deps.Story))
 
 	return router
 }

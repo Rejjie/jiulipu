@@ -8,18 +8,45 @@ import (
 	"gorm.io/gorm"
 )
 
-// ApplySchema 执行内嵌的建表脚本。脚本内全部为 CREATE TABLE IF NOT EXISTS，可重复执行。
+// ApplySchema 执行内嵌的建表脚本。
+// 000001 全部为 CREATE TABLE IF NOT EXISTS，可重复执行；
+// 000002 是 ALTER，需要先查 information_schema，只在旧库缺列时执行一次。
 func ApplySchema(db *gorm.DB) error {
-	statements := splitStatements(migrations.InitUp)
+	if err := execStatements(db, migrations.InitUp, "000001_init.up.sql"); err != nil {
+		return err
+	}
+
+	hasColumn, err := columnExists(db, "devices", "total_shakes")
+	if err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	return execStatements(db, migrations.DeviceTotalShakesUp, "000002_device_total_shakes.up.sql")
+}
+
+func execStatements(db *gorm.DB, script, name string) error {
+	statements := splitStatements(script)
 	if len(statements) == 0 {
-		return fmt.Errorf("建表脚本为空：migrations/000001_init.up.sql")
+		return fmt.Errorf("迁移脚本为空：migrations/%s", name)
 	}
 	for index, statement := range statements {
 		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("执行建表语句失败（第 %d 条）: %w", index+1, err)
+			return fmt.Errorf("执行迁移语句失败（%s 第 %d 条）: %w", name, index+1, err)
 		}
 	}
 	return nil
+}
+
+func columnExists(db *gorm.DB, table, column string) (bool, error) {
+	var count int64
+	const query = "SELECT COUNT(*) FROM information_schema.COLUMNS " +
+		"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?"
+	if err := db.Raw(query, table, column).Scan(&count).Error; err != nil {
+		return false, fmt.Errorf("检查列 %s.%s 是否存在失败: %w", table, column, err)
+	}
+	return count > 0, nil
 }
 
 // splitStatements 去掉 -- 行注释后按分号切分，逐条执行。

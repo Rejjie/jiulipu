@@ -11,6 +11,7 @@ SET NAMES utf8mb4;
 CREATE TABLE IF NOT EXISTS `devices` (
   `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `device_id`     CHAR(36)        NOT NULL                COMMENT '匿名设备 ID（UUID v4），前端生成',
+  `total_shakes`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '累计摇号次数（权威值）',
   `created_at`    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '首次出现时间',
   `last_seen_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '最近活跃时间',
   PRIMARY KEY (`id`),
