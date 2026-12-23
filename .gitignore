@@ -1,0 +1,48 @@
+# ---------- 环境变量 ----------
+.env
+.env.*
+!.env.example
+
+# ---------- Go ----------
+bin/
+dist-go/
+vendor/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+coverage.html
+
+# ---------- Node / 前端 ----------
+node_modules/
+dist/
+dist-ssr/
+build/
+.vite/
+*.local
+pnpm-debug.log*
+npm-debug.log*
+yarn-error.log*
+.eslintcache
+
+# ---------- 日志 / 临时文件 ----------
+logs/
+*.log
+tmp/
+.tmp/
+
+# ---------- IDE / 编辑器 ----------
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# ---------- 操作系统 ----------
+.DS_Store
+Thumbs.db
