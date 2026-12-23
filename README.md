@@ -11,7 +11,7 @@
 ```
 jiulipu/
 ├── apps/
-│   ├── api/              # Go 后端（尚未搭建）
+│   ├── api/              # Go 后端（阶段 1：配置、MySQL/Redis、/health、/api/quota）
 │   └── web/              # React 前端（尚未搭建）
 ├── docs/
 │   ├── SPEC.md           # 产品规格：边界、交互、三档数字、L1–L3、限额
@@ -37,15 +37,42 @@ jiulipu/
 
 ## 本地启动
 
-待后续阶段补齐（当前仅有骨架与规格文档，无可运行代码）。
+依赖：Go 1.23+、MySQL 8.0+（本机实测 9.6.0）、Redis 7+。
+
+```bash
+# 1) 建库：应用只建表不建库，库需先建好
+mysql -uroot -e "CREATE DATABASE IF NOT EXISTS jiulipu CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+
+# 2) 准备环境变量：.env 不参与版本管理
+cp .env.example .env    # 填写 MYSQL_DSN / REDIS_URL / CORS_ORIGIN
+set -a; source .env; set +a
+
+# 3) 构建与启动
+cd apps/api
+go mod tidy && go build ./... && go test ./...
+
+# AUTO_MIGRATE=true 时启动执行 migrations/000001_init.up.sql（CREATE TABLE IF NOT EXISTS，可重复执行）
+AUTO_MIGRATE=true go run ./cmd/server
+```
+
+自检：
+
+```bash
+curl http://localhost:3001/health
+curl "http://localhost:3001/api/quota?deviceKey=test"
+```
+
+- 端口默认 `3001`，可用 `PORT` 覆盖；`GIN_MODE` 未设置时默认 `release`，本地要看路由表用 `GIN_MODE=debug`。
+- Redis 不可用时服务仍会启动，`/health` 中 `redis` 字段为 `down`、`status` 为 `degraded`，配额查询回源 MySQL。
+- `MYSQL_DSN` 缺失时服务直接启动失败，不做降级。
 
 ## 阶段进度
 
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | 0 | 仓库骨架与四份规格文档 | 已完成 |
-| 1 | 后端骨架：配置、DB/Redis 连接、`/health` | 待开始 |
-| 2 | 配额：`/api/quota`、预占与失败回滚 | 待开始 |
+| 1 | 后端骨架：配置、DB/Redis 连接、`/health`、`/api/quota` | 已完成 |
+| 2 | 配额：预占与失败回滚 | 待开始 |
 | 3 | 提示词拼装与 DeepSeek 流式生成、SSE | 待开始 |
 | 4 | 历史与分享：`/api/history`、`/api/story/:id`、`/api/share` | 待开始 |
 | 5 | 前端首页：三档数字生成、摇号交互、流式故事渲染 | 待开始 |

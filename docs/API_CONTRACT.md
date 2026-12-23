@@ -1,7 +1,7 @@
 # 接口契约 · 就离谱（jiulipu）
 
 版本：v1.0（MVP 冻结版）
-Base URL：`http://localhost:8080`（本地）；所有业务接口前缀 `/api`。
+Base URL：`http://localhost:3001`（本地）；所有业务接口前缀 `/api`。
 字符编码：`UTF-8`；请求/响应体：`application/json`，流式接口为 `text/event-stream`。
 
 本文件是前后端唯一联调依据。字段名、错误码、事件名一旦冻结，任一侧不得单方面改动。

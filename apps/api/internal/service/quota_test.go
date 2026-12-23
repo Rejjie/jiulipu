@@ -23,9 +23,9 @@ func TestTodayStringBeforeShanghaiMidnight(t *testing.T) {
 
 func TestRemaining(t *testing.T) {
 	cases := []struct {
-		name                     string
-		limit, used, reserved    int
-		want                     int
+		name                  string
+		limit, used, reserved int
+		want                  int
 	}{
 		{name: "初始状态", limit: 5, used: 0, reserved: 0, want: 5},
 		{name: "已用两次", limit: 5, used: 2, reserved: 0, want: 3},

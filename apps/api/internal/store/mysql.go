@@ -3,6 +3,8 @@ package store
 
 import (
 	"fmt"
+	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -14,7 +16,7 @@ import (
 // OpenMySQL 建立 MySQL 连接池并确认可用；失败即返回错误，不降级。
 func OpenMySQL(dsn string) (*gorm.DB, error) {
 	db, err := gorm.Open(mysql.Open(withParseTime(dsn)), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Warn),
+		Logger: newGormLogger(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("连接 MySQL 失败: %w", err)
@@ -33,6 +35,16 @@ func OpenMySQL(dsn string) (*gorm.DB, error) {
 		return nil, fmt.Errorf("MySQL 不可用: %w", err)
 	}
 	return db, nil
+}
+
+// newGormLogger 只在告警级别以上输出 SQL；record not found 是配额查询的正常分支，不当作错误打日志。
+func newGormLogger() logger.Interface {
+	return logger.New(log.New(os.Stdout, "", log.LstdFlags), logger.Config{
+		SlowThreshold:             200 * time.Millisecond,
+		LogLevel:                  logger.Warn,
+		IgnoreRecordNotFoundError: true,
+		Colorful:                  false,
+	})
 }
 
 // withParseTime 兜底补 parseTime=True，避免 DSN 漏配时时间列扫描失败。

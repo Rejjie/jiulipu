@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/Rejjie/jiulipu/apps/api/internal/api"
 	"github.com/Rejjie/jiulipu/apps/api/internal/config"
 	"github.com/Rejjie/jiulipu/apps/api/internal/service"
@@ -21,6 +23,11 @@ import (
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
+
+	// 未显式指定 GIN_MODE 时默认 release，避免输出 debug 路由表；本地调试可 export GIN_MODE=debug。
+	if os.Getenv("GIN_MODE") == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
