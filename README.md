@@ -12,7 +12,7 @@
 jiulipu/
 ├── apps/
 │   ├── api/              # Go 后端（阶段 1：配置、MySQL/Redis、/health、/api/quota）
-│   └── web/              # React 前端（尚未搭建）
+│   └── web/              # React 前端：三档摇号 + SSE 流式故事
 ├── docs/
 │   ├── SPEC.md           # 产品规格：边界、交互、三档数字、L1–L3、限额
 │   ├── API_CONTRACT.md   # 接口契约：6 个端点与 SSE 事件、错误码
@@ -34,7 +34,8 @@ jiulipu/
 | `MYSQL_DSN` | 是 | MySQL 连接串，MySQL 是唯一真相源 |
 | `REDIS_URL` | 是 | Redis 连接串，仅用于配额预占、限流、生成锁、quota 短缓存 |
 | `DAILY_LIMIT` | 否 | 每设备每日免费次数，默认 5 |
-| `CORS_ORIGIN` | 是 | 允许的前端来源，逗号分隔 |
+| `CORS_ORIGIN` | 是 | 允许的前端来源，逗号分隔；本地联调需含 `http://localhost:5173` |
+| `VITE_API_BASE` | 否 | 前端专用（`apps/web/.env`），后端地址，默认 `http://localhost:3001` |
 
 复制样例文件后填写：`cp .env.example .env`。
 
@@ -69,6 +70,18 @@ curl "http://localhost:3001/api/quota?deviceKey=test"
 - Redis 不可用时服务仍会启动，`/health` 中 `redis` 字段为 `down`、`status` 为 `degraded`，配额查询回源 MySQL。
 - `MYSQL_DSN` 缺失时服务直接启动失败，不做降级。
 
+## 前端启动
+
+```bash
+pnpm install                      # 仓库根目录，pnpm workspace
+pnpm --filter web dev             # http://localhost:5173
+pnpm --filter web build           # tsc --noEmit && vite build
+```
+
+- 后端地址默认 `http://localhost:3001`，需要改时在 `apps/web/.env` 写 `VITE_API_BASE`。
+- 后端 `CORS_ORIGIN` 必须包含 `http://localhost:5173`，否则浏览器会拦掉所有请求。
+- 设备 ID 首次进入生成并存 `localStorage`（key：`jiulipu.deviceKey`，UUID v4），刷新不变。
+
 ## 阶段进度
 
 | 阶段 | 内容 | 状态 |
@@ -78,7 +91,7 @@ curl "http://localhost:3001/api/quota?deviceKey=test"
 | 2 | 配额：Redis Lua 预占与失败回滚 | 已完成 |
 | 3 | 提示词拼装与 DeepSeek 流式生成、`/api/story/stream` SSE | 已完成 |
 | 4 | 历史与分享：`/api/history`、`/api/story/:id`、`/api/share` | 待开始 |
-| 5 | 前端首页：三档数字生成、摇号交互、流式故事渲染 | 待开始 |
+| 5 | 前端首页：三档数字生成、摇号交互、流式故事渲染 | 已完成 |
 | 6 | 联调、E2E 验收、限额与失败不扣次数验证 | 待开始 |
 
 ## 文档
