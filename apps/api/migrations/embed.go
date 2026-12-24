@@ -20,6 +20,12 @@ var DeviceTotalShakesUp string
 //go:embed 000003_drop_tier_level.up.sql
 var DropTierLevelUp string
 
+// GenerationStyleUp 000006 generations 增加文风字段（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000006_generation_style.up.sql
+var GenerationStyleUp string
+
 // StoryParamsUp 000004 记录数字强制叙事的创作变量（up）。
 // 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
 //

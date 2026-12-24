@@ -19,7 +19,7 @@ const BasePrompt = `你是“数字强制叙事引擎”的执行器。用户会
 4. 结构必须包含：日常憋屈开头 → 中段一次干拔式反转 → 数字连续触发越来越离谱的事件 → 最后被对方一句话噎住。
 5. 收束只能落在：寒酸回报、身份错位、平静日常动作、自嘲式确认。禁止升华、总结道理、圆满收尾。ending_type 只能填三值之一：寒酸回报 / 身份错位 / 平静旁落（平静日常动作与自嘲式确认都记为“平静旁落”），必须与【收束方式】一字不差，不要改写成近义词。
 6. 可嵌入网络梗，但必须错位嵌入，全篇不超过2处，不得堆砌。
-7. 只输出JSON，不输出Markdown。JSON必须包含 beats、ending_type、meme_used、self_check。
+7. 用户会指定【文风】，只改笔法（用词、句式、包袱节奏），不得改动故事结构、数字位置与收束方式。只输出JSON，不输出Markdown。JSON必须包含 beats、ending_type、meme_used、self_check。
 8. 如果无法满足规则，输出 {"error":"原因"}，不要编造。
 9. 交卷前逐条数一遍：beats 必须正好7条，每条里必须正好1个 ※，多一条少一条都算失败。
 
@@ -82,12 +82,32 @@ var storyEndings = []string{
 // 梗密度池，控制网络梗数量上限 2 处。
 var storyMemeDensities = []string{"low", "low", "medium", "high"}
 
+// 文风池：只改笔法、不改故事骨架。P0 先上三种与既有规则冲突最小的写法。
+var storyStyles = []string{
+	"无厘头港片",
+	"脱口秀段子",
+	"说明书反差",
+}
+
+// styleDirectives 每种文风的笔法指令（40-60 字），带两条硬指标，避免写成四不像。
+var styleDirectives = map[string]string{
+	"无厘头港片": "笔法：周星驰式一本正经地胡说。人物对荒诞的反应要像在办手续，答非所问、逻辑错位，打死不解释。硬指标：至少2处答非所问；全篇不许点破荒诞。",
+	"脱口秀段子": "笔法：单口喜剧的铺垫加包袱。先说一件你以为要往A走的事，第三个同类动作突然拐到B。硬指标：至少1组“同类、同类、错位”的三段式；最后一句必须是包袱本身。",
+	"说明书反差": "笔法：用条款、备注、免责声明的公文腔写荒诞。越正式越好笑，不用感叹号。硬指标：至少1处“第X条/备注/另行通知”式表述；条款内容必须离谱到不合常理。",
+}
+
 // StoryParams 单次生成的创作变量，落库便于回溯内容质量。
 type StoryParams struct {
 	Seed        string
 	Twist       string
 	Ending      string
 	MemeDensity string
+	Style       string
+}
+
+// StyleDirective 返回文风对应的笔法指令，未知风格返回空串。
+func StyleDirective(style string) string {
+	return styleDirectives[style]
 }
 
 // PickStoryParams 从池中随机抽取创作变量；传入固定 rand 可得到确定结果。
@@ -97,6 +117,7 @@ func PickStoryParams(r *rand.Rand) StoryParams {
 		Twist:       storyTwists[r.Intn(len(storyTwists))],
 		Ending:      storyEndings[r.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[r.Intn(len(storyMemeDensities))],
+		Style:       storyStyles[r.Intn(len(storyStyles))],
 	}
 }
 
@@ -107,6 +128,7 @@ func PickRandomStoryParams() StoryParams {
 		Twist:       storyTwists[rand.Intn(len(storyTwists))],
 		Ending:      storyEndings[rand.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[rand.Intn(len(storyMemeDensities))],
+		Style:       storyStyles[rand.Intn(len(storyStyles))],
 	}
 }
 
@@ -128,6 +150,8 @@ func BuildUserMessage(numbers []int, params StoryParams) (string, error) {
 【反转类型】%s
 【收束方式】%s
 【梗密度】%s
+【文风】%s
+%s
 【长度】7条 beat 合计110-150字（不计 ※），断成5-6句，每句18-26字；宁短勿长，禁止抒情和心理描写凑字数
 
 要求：
@@ -138,7 +162,8 @@ func BuildUserMessage(numbers []int, params StoryParams) (string, error) {
 - %s必须是“现实规则被换掉”，不能用涨价、押金、罚单、最低消费当反转，并且由某个 ※ 直接触发。
 - 至少3条 beat 的 ※ 落在荒诞的物理事实（斤/度/岁/双/层/分钟），价格和编号类最多3条，不要连续两条都写“※号”。
 - 每一拍比上一拍更离谱；押金、罚单、收据、套餐、扫码、登记本这类窗口流程全篇最多1处。
-- 只输出JSON，字段为 beats、ending_type、meme_used、self_check；不要在正文里解释 ※。`, len(numbers), len(numbers), params.Seed, params.Twist, params.Ending, params.MemeDensity, len(numbers), params.Twist), nil
+- 文风只改笔法与句子节奏，不许改动上面的结构、数字与收束规则。
+- 只输出JSON，字段为 beats、ending_type、meme_used、self_check；不要在正文里解释 ※。`, len(numbers), len(numbers), params.Seed, params.Twist, params.Ending, params.MemeDensity, params.Style, StyleDirective(params.Style), len(numbers), params.Twist), nil
 }
 
 // BuildPrompt 拼装完整提示词（system + 空行 + user），参数非法时返回空串。

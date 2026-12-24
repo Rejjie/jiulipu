@@ -51,7 +51,17 @@ func ApplySchema(db *gorm.DB) error {
 		return err
 	}
 	if hasDailyUsage {
-		return execStatements(db, migrations.DropDailyUsageUp, "000005_drop_daily_usage.up.sql")
+		if err := execStatements(db, migrations.DropDailyUsageUp, "000005_drop_daily_usage.up.sql"); err != nil {
+			return err
+		}
+	}
+
+	hasStyle, err := columnExists(db, "generations", "style")
+	if err != nil {
+		return err
+	}
+	if !hasStyle {
+		return execStatements(db, migrations.GenerationStyleUp, "000006_generation_style.up.sql")
 	}
 	return nil
 }

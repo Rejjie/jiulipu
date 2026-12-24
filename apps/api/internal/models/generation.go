@@ -22,6 +22,7 @@ type Generation struct {
 	Twist            string    `gorm:"column:twist;type:varchar(16);not null;default:''" json:"twist"`
 	EndingType       string    `gorm:"column:ending_type;type:varchar(16);not null;default:''" json:"endingType"`
 	MemeDensity      string    `gorm:"column:meme_density;type:varchar(8);not null;default:''" json:"memeDensity"`
+	Style            string    `gorm:"column:style;type:varchar(16);not null;default:''" json:"style"`
 	LatencyMs        uint32    `gorm:"column:latency_ms;type:int unsigned;not null;default:0" json:"latencyMs"`
 	CreatedAt        time.Time `gorm:"column:created_at;type:datetime(3);not null;autoCreateTime;index:idx_generations_device_created,priority:2;index:idx_generations_device_status_created,priority:3" json:"createdAt"`
 }
