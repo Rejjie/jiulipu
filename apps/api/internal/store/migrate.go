@@ -10,7 +10,7 @@ import (
 
 // ApplySchema 执行内嵌的建表脚本。
 // 000001 全部为 CREATE TABLE IF NOT EXISTS，可重复执行；
-// 000002 是 ALTER，需要先查 information_schema，只在旧库缺列时执行一次。
+// 000002/000003 是 ALTER，需要先查 information_schema，只在旧库缺列时执行一次。
 func ApplySchema(db *gorm.DB) error {
 	if err := execStatements(db, migrations.InitUp, "000001_init.up.sql"); err != nil {
 		return err
@@ -20,10 +20,20 @@ func ApplySchema(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	if hasColumn {
-		return nil
+	if !hasColumn {
+		if err := execStatements(db, migrations.DeviceTotalShakesUp, "000002_device_total_shakes.up.sql"); err != nil {
+			return err
+		}
 	}
-	return execStatements(db, migrations.DeviceTotalShakesUp, "000002_device_total_shakes.up.sql")
+
+	hasTier, err := columnExists(db, "generations", "tier")
+	if err != nil {
+		return err
+	}
+	if hasTier {
+		return execStatements(db, migrations.DropTierLevelUp, "000003_drop_tier_level.up.sql")
+	}
+	return nil
 }
 
 func execStatements(db *gorm.DB, script, name string) error {

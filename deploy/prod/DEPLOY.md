@@ -10,8 +10,8 @@
         ▼
 宿主机 Nginx（SSL 终结 / 静态站点 / Gzip）
         ├─ /            → /var/www/jiulipu（前端 dist）
-        ├─ /api/        → 127.0.0.1:3001（SSE：proxy_buffering off）
-        └─ /health      → 127.0.0.1:3001/health
+        ├─ /api/        → 127.0.0.1:19765（SSE：proxy_buffering off）
+        └─ /health      → 127.0.0.1:19765/health
                 │
                 ▼
         API 容器 jiulipu-api（Docker，仅回环端口）
@@ -20,7 +20,7 @@
 ```
 
 - 容器内 `127.0.0.1` 指向容器自身，必须用 `host.docker.internal`（compose 的 `extra_hosts` 已配置）。
-- API 容器只绑定 `127.0.0.1:3001`，不直接暴露公网。
+- API 容器只绑定 `127.0.0.1:19765`，不直接暴露公网。
 
 ## 目录
 
@@ -79,7 +79,7 @@ sudo EMAIL=you@example.com bash deploy/prod/certbot.sh
 ## 校验
 
 ```bash
-curl -s http://127.0.0.1:3001/health        # 容器侧
+curl -s http://127.0.0.1:19765/health        # 容器侧
 curl -s https://jiulipu.1fish.cc/health  # 经 Nginx
 # 连续请求超过 RATE_LIMIT_PER_MINUTE 次应返回 429
 ```
@@ -89,6 +89,6 @@ curl -s https://jiulipu.1fish.cc/health  # 经 Nginx
 1. **容器连不上宿主机 MySQL**：确认 `.env.production` 用 `host.docker.internal`；Linux 上由 compose 的 `extra_hosts: host-gateway` 提供解析。
 2. **故事流没有增量、最后一次性出现**：Nginx 缺少 `proxy_buffering off`，对照 `nginx/jiulipu.conf`。
 3. **所有请求都被限流成同一个 IP**：Nginx 必须透传 `X-Forwarded-For`，缺失时限流退化按单一 IP 计数。
-4. **日志里没有故事正文**：符合预期；生成链路只记录 `generationId/level/tier/latencyMs/coverage/status`。
+4. **日志里没有故事正文**：符合预期；生成链路只记录 `generationId/digitCount/latencyMs/coverage/status`。
 5. **回滚提示无备份**：只有部署过且健康检查通过的实例才会写入 `deploy/prod/.rollback/latest.txt`。
 6. **前端接口 404**：确认 `VITE_API_BASE` 为空（同源走 Nginx `/api/`），且 Nginx `root` 指向 `WEB_ROOT`。

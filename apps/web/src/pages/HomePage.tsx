@@ -4,12 +4,11 @@ import { DigitBoard } from '../components/DigitBoard'
 import { QuotaBar } from '../components/QuotaBar'
 import { ResultSection } from '../components/ResultSection'
 import { StoryPanel } from '../components/StoryPanel'
-import { TierPicker } from '../components/TierPicker'
 import { ApiError, fetchQuota, streamStory } from '../lib/api'
 import { getDeviceKey } from '../lib/deviceKey'
-import { generateDigits, TIER_SIZE } from '../lib/digits'
+import { DIGITS_PER_STORY, generateDigits } from '../lib/digits'
 import { track } from '../lib/track'
-import type { MetaEvent, Phase, QuotaData, Segment, StoryCardData, Tier } from '../types'
+import type { MetaEvent, Phase, QuotaData, Segment, StoryCardData } from '../types'
 
 const LOADING_BUTTON_COPY = '正在离谱…'
 
@@ -44,7 +43,6 @@ function isQuotaError(error: unknown): boolean {
 
 export function HomePage() {
   const [deviceKey] = useState(() => getDeviceKey())
-  const [tier, setTier] = useState<Tier>(1)
   const [digits, setDigits] = useState<number[]>([])
   const [rollToken, setRollToken] = useState(0)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -85,7 +83,7 @@ export function HomePage() {
 
   const canShake = !busy
   const canGenerate =
-    (phase === 'rolled' || phase === 'failed') && digits.length === TIER_SIZE[tier] && !outOfQuota
+    (phase === 'rolled' || phase === 'failed') && digits.length === DIGITS_PER_STORY && !outOfQuota
 
   const runGenerate = useCallback(
     async (sourceDigits: number[]) => {
@@ -103,10 +101,8 @@ export function HomePage() {
       try {
         const result = await streamStory({
           deviceKey,
-          tier,
           digits: sourceDigits,
           totalShakes: shakes,
-          totalGenerations: generations,
           signal: controller.signal,
           onMeta: (event) => {
             setMeta(event)
@@ -121,10 +117,6 @@ export function HomePage() {
         setCreatedAt(result.createdAt)
         setMeta({
           storyId: result.storyId,
-          level: result.level,
-          levelName: result.levelName,
-          absurdValue: result.absurdValue,
-          tier,
           digitCount: sourceDigits.length,
           remaining: result.remaining,
         })
@@ -148,17 +140,17 @@ export function HomePage() {
         }
       }
     },
-    [deviceKey, tier, shakes, generations, refreshQuota],
+    [deviceKey, shakes, generations, refreshQuota],
   )
 
   const handleShake = () => {
     if (!canShake) {
       return
     }
-    setDigits(generateDigits(tier))
+    setDigits(generateDigits())
     setRollToken((token) => token + 1)
     setShakes((count) => count + 1)
-    track('shake', tier)
+    track('shake')
     setPhase('rolling')
     setStory('')
     setSegments(null)
@@ -180,20 +172,6 @@ export function HomePage() {
     void runGenerate(digits)
   }, [autoGenerate, phase, digits, runGenerate])
 
-  const handleTierChange = (nextTier: Tier) => {
-    if (nextTier === tier || busy) {
-      return
-    }
-    setTier(nextTier)
-    setDigits([])
-    setPhase('idle')
-    setStory('')
-    setSegments(null)
-    setMeta(null)
-    setCreatedAt(null)
-    setError(null)
-  }
-
   const handleGenerate = () => {
     if (!canGenerate) {
       return
@@ -205,10 +183,10 @@ export function HomePage() {
     if (busy || outOfQuota) {
       return
     }
-    setDigits(generateDigits(tier))
+    setDigits(generateDigits())
     setRollToken((token) => token + 1)
     setShakes((count) => count + 1)
-    track('shake', tier)
+    track('shake')
     setStory('')
     setSegments(null)
     setMeta(null)
@@ -222,13 +200,9 @@ export function HomePage() {
     phase === 'done' && segments !== null && meta !== null && story.length > 0
       ? {
           storyId: meta.storyId,
-          tier: meta.tier,
           digits,
           segments,
           story,
-          level: meta.level,
-          levelName: meta.levelName,
-          absurdValue: meta.absurdValue,
           createdAt,
         }
       : null
@@ -256,14 +230,9 @@ export function HomePage() {
 
         <main className="flex flex-col gap-9">
           <section className="space-y-4">
-            <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-paper/35">档位</h2>
-            <TierPicker tier={tier} disabled={busy} onChange={handleTierChange} />
-          </section>
-
-          <section className="space-y-4">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-paper/35">
-                {digits.length > 0 ? `已摇出 ${digits.length} 个` : `${TIER_SIZE[tier]} 个数字`}
+                {digits.length > 0 ? `已摇出 ${digits.length} 个` : `${DIGITS_PER_STORY} 个数字`}
               </h2>
               <button
                 type="button"
@@ -299,7 +268,6 @@ export function HomePage() {
                 phase={phase}
                 story={story}
                 segments={segments}
-                meta={meta}
                 error={error}
                 onRetry={handleGenerate}
               />

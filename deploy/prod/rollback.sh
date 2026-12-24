@@ -12,7 +12,7 @@ COMPOSE_FILE="$DEPLOY_DIR/docker-compose.prod.yml"
 ENV_FILE="$DEPLOY_DIR/.env.production"
 BACKUP_DIR="$DEPLOY_DIR/.rollback"
 IMAGE_NAME="jiulipu-api"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3001/health}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:19765/health}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'

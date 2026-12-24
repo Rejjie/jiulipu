@@ -13,6 +13,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/server /app/server
 
-EXPOSE 3001
+EXPOSE 19765
 USER nonroot:nonroot
 ENTRYPOINT ["/app/server"]

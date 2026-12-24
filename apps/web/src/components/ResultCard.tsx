@@ -196,10 +196,10 @@ export function ResultCard({ data, cardRef, scaleToFit = true }: ResultCardProps
               letterSpacing: 1,
             }}
           >
-            L{data.level} {data.levelName}
+            {data.digits.length} 个数字
           </span>
           <span style={{ fontSize: 13, color: COLORS.muted }}>
-            离谱值 {data.absurdValue} · {data.digits.length} 个数字
+            就离谱 · {data.story.length} 字
           </span>
         </div>
 
@@ -219,7 +219,7 @@ export function ResultCard({ data, cardRef, scaleToFit = true }: ResultCardProps
             color: COLORS.muted,
           }}
         >
-          <span>就离谱 · 数字瞎编机 · L{data.level}</span>
+          <span>就离谱 · 数字瞎编机</span>
           <span>{formatDate(data.createdAt)}</span>
         </div>
       </div>

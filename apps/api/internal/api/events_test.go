@@ -21,10 +21,9 @@ func TestEventsHandler(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "摇号事件", body: `{"event":"shake","tier":2}`, wantStatus: http.StatusOK, wantCode: CodeOK},
+		{name: "摇号事件", body: `{"event":"shake"}`, wantStatus: http.StatusOK, wantCode: CodeOK},
 		{name: "保存图片事件", body: `{"event":"save_image"}`, wantStatus: http.StatusOK, wantCode: CodeOK},
 		{name: "事件名不在白名单", body: `{"event":"generate_success"}`, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidRequest},
-		{name: "档位越界", body: `{"event":"shake","tier":4}`, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidRequest},
 		{name: "请求体非法", body: `not-json`, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidRequest},
 	}
 

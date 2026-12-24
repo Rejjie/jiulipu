@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const validStreamBody = `{"tier":1,"digits":[1,56,128,991,22,33,44,66,88,11,7,200],"totalShakes":1}`
+const validStreamBody = `{"digits":[8,56,404,199,0,7,23,88,999,135],"totalShakes":1}`
 
 func TestStoryStreamRequestValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -27,11 +27,10 @@ func TestStoryStreamRequestValidation(t *testing.T) {
 	}{
 		{name: "缺设备标识", body: validStreamBody, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidDeviceID},
 		{name: "设备标识超长", body: validStreamBody, deviceID: strings.Repeat("a", 37), wantStatus: http.StatusBadRequest, wantCode: CodeInvalidDeviceID},
-		{name: "缺档位", body: `{"digits":[1,2,3,4,5,6,7,8,9,10,11,12]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeInvalidTier},
-		{name: "档位越界", body: `{"tier":4,"digits":[1,2,3,4,5,6,7,8,9,10,11,12]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeInvalidTier},
-		{name: "数字数量不符", body: `{"tier":1,"digits":[1,2,3,4,5,6,7,8,9,10,11]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
-		{name: "数字越界", body: `{"tier":1,"digits":[1,2,3,4,5,6,7,8,9,10,11,1000]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
-		{name: "deviceKey 别名生效", body: `{"deviceKey":"body-device","tier":4,"numbers":[1,2,3,4,5,6,7,8,9,10,11,12]}`, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidTier},
+		{name: "数字数量不符", body: `{"digits":[1,2,3,4,5,6,7,8,9]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
+		{name: "数字重复", body: `{"digits":[1,2,3,4,5,6,7,8,9,9]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsDuplicate},
+		{name: "数字越界", body: `{"digits":[1,2,3,4,5,6,7,8,9,1000]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
+		{name: "deviceKey 别名生效", body: `{"deviceKey":"body-device","numbers":[1,2,3]}`, wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
 		{name: "请求体非法", body: `not-json`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
 	}
 

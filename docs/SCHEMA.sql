@@ -29,11 +29,8 @@ CREATE TABLE IF NOT EXISTS `generations` (
   `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `public_id`         CHAR(22)        NOT NULL                COMMENT '对外故事 ID（随机短 ID，用于详情与分享）',
   `device_id`         CHAR(36)        NOT NULL                COMMENT '所属设备 ID，对应 devices.device_id',
-  `tier`              TINYINT UNSIGNED NOT NULL               COMMENT '数字档位：1=12 个，2=20 个，3=32 个',
-  `digit_count`       SMALLINT UNSIGNED NOT NULL              COMMENT '本次数字个数（12/20/32）',
+  `digit_count`       SMALLINT UNSIGNED NOT NULL              COMMENT '本次数字个数（固定 10）',
   `digits`            JSON            NOT NULL                COMMENT '数字串，保持展示顺序，如 [233,7,404]',
-  `level`             TINYINT UNSIGNED NOT NULL               COMMENT '离谱等级：1/2/3',
-  `absurd_value`      INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '离谱值 = totalShakes*2 + totalGenerations*5',
   `total_shakes`      INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '生成时后端累计摇号次数（权威值）',
   `total_generations` INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '生成时后端累计成功生成次数（权威值）',
   `story`             MEDIUMTEXT      NULL                    COMMENT '故事正文，失败时为 NULL',
@@ -49,8 +46,6 @@ CREATE TABLE IF NOT EXISTS `generations` (
   UNIQUE KEY `uk_generations_public_id` (`public_id`),
   KEY `idx_generations_device_created` (`device_id`, `created_at`),
   KEY `idx_generations_device_status_created` (`device_id`, `status`, `created_at`),
-  CONSTRAINT `ck_generations_tier`  CHECK (`tier` IN (1, 2, 3)),
-  CONSTRAINT `ck_generations_level` CHECK (`level` IN (1, 2, 3)),
   CONSTRAINT `ck_generations_status` CHECK (`status` IN ('success', 'failed'))
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4

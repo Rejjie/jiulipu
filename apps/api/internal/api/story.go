@@ -24,7 +24,6 @@ const sseHeartbeatInterval = 15 * time.Second
 // storyStreamBody 请求体。契约字段优先，任务卡字段作为兼容别名。
 type storyStreamBody struct {
 	DeviceKey   *string `json:"deviceKey"`
-	Tier        *int    `json:"tier"`
 	Numbers     []int   `json:"numbers"`
 	Digits      []int   `json:"digits"`
 	ShakeCount  *int    `json:"shakeCount"`
@@ -88,32 +87,26 @@ func StoryStreamHandler(story *service.StoryService) gin.HandlerFunc {
 		}
 
 		_ = writer.event("done", storyDonePayload{
-			StoryID:     result.StoryID,
-			Level:       result.Level,
-			LevelName:   result.LevelName,
-			AbsurdValue: result.AbsurdValue,
-			Coverage:    result.Coverage,
-			Chars:       result.Chars,
-			Remaining:   result.Remaining,
-			CreatedAt:   result.CreatedAt.In(service.UsageLocation).Format(time.RFC3339),
-			Story:       result.Story,
-			Segments:    result.Segments,
+			StoryID:   result.StoryID,
+			Coverage:  result.Coverage,
+			Chars:     result.Chars,
+			Remaining: result.Remaining,
+			CreatedAt: result.CreatedAt.In(service.UsageLocation).Format(time.RFC3339),
+			Story:     result.Story,
+			Segments:  result.Segments,
 		})
 	}
 }
 
 // storyDonePayload done 事件载荷：契约字段 + story/segments，前端以本事件覆盖已渲染的增量。
 type storyDonePayload struct {
-	StoryID     string             `json:"storyId"`
-	Level       int                `json:"level"`
-	LevelName   string             `json:"levelName"`
-	AbsurdValue int                `json:"absurdValue"`
-	Coverage    float64            `json:"coverage"`
-	Chars       int                `json:"chars"`
-	Remaining   int                `json:"remaining"`
-	CreatedAt   string             `json:"createdAt"`
-	Story       string             `json:"story"`
-	Segments    []services.Segment `json:"segments"`
+	StoryID   string             `json:"storyId"`
+	Coverage  float64            `json:"coverage"`
+	Chars     int                `json:"chars"`
+	Remaining int                `json:"remaining"`
+	CreatedAt string             `json:"createdAt"`
+	Story     string             `json:"story"`
+	Segments  []services.Segment `json:"segments"`
 }
 
 func bindStoryStreamRequest(c *gin.Context) (service.StreamRequest, *requestError) {
@@ -138,25 +131,16 @@ func bindStoryStreamRequest(c *gin.Context) (service.StreamRequest, *requestErro
 		}
 	}
 
-	if body.Tier == nil {
-		return service.StreamRequest{}, &requestError{
-			status:  http.StatusBadRequest,
-			code:    CodeInvalidTier,
-			message: MessageInvalidTier,
-		}
-	}
-	tier := *body.Tier
-
 	numbers := body.Digits
 	if len(body.Numbers) > 0 {
 		numbers = body.Numbers
 	}
-	if err := services.ValidateNumbers(numbers, tier); err != nil {
+	if err := services.ValidateNumbers(numbers); err != nil {
 		code := CodeDigitsInvalid
 		message := MessageDigitsInvalid
-		if errors.Is(err, services.ErrInvalidTier) {
-			code = CodeInvalidTier
-			message = MessageInvalidTier
+		if errors.Is(err, services.ErrDigitsDuplicate) {
+			code = CodeDigitsDuplicate
+			message = MessageDigitsDuplicate
 		}
 		return service.StreamRequest{}, &requestError{status: http.StatusBadRequest, code: code, message: message}
 	}
@@ -174,7 +158,6 @@ func bindStoryStreamRequest(c *gin.Context) (service.StreamRequest, *requestErro
 	return service.StreamRequest{
 		DeviceKey:  deviceKey,
 		Numbers:    numbers,
-		Tier:       tier,
 		ShakeCount: shakeCount,
 		Format:     body.Format,
 	}, nil

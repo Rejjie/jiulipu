@@ -11,13 +11,13 @@ import (
 
 const (
 	// DefaultPort 服务默认监听端口。
-	DefaultPort = 3001
+	DefaultPort = 19765
 	// DefaultDailyLimit 每设备每日免费次数默认值。
 	DefaultDailyLimit = 5
 	// DefaultRateLimitPerMinute 每分钟每 IP / 每设备请求上限默认值。
 	DefaultRateLimitPerMinute = 60
 	// DefaultCORSOrigin CORS_ORIGIN 未配置时的本地开发来源，不启用通配 *。
-	DefaultCORSOrigin = "http://localhost:5173"
+	DefaultCORSOrigin = "http://localhost:17651"
 )
 
 // Config 服务运行期配置。

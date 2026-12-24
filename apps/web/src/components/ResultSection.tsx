@@ -22,7 +22,7 @@ const COPY_RESET_MS = 2000
 
 /** 复制到剪贴板的正文：数字串 + 故事 + 产品落款。 */
 function storyCopyText(data: StoryCardData): string {
-  return `${data.digits.join(' ')}\n\n${data.story}\n\n—— 就离谱 · 数字瞎编机 · L${data.level} ${data.levelName}`
+  return `${data.digits.join(' ')}\n\n${data.story}\n\n—— 就离谱 · 数字瞎编机`
 }
 
 export function ResultSection({ data, deviceKey, onAgain, againDisabled = false }: ResultSectionProps) {
@@ -52,7 +52,7 @@ export function ResultSection({ data, deviceKey, onAgain, againDisabled = false 
     setSaving(true)
     setSaveError(null)
     try {
-      await saveCardAsPng(cardRef.current, cardFileName(data.level, data.storyId))
+      await saveCardAsPng(cardRef.current, cardFileName(data.storyId))
       track('save_image')
     } catch {
       setSaveError('图片没导出来，再点一次试试')

@@ -1,6 +1,6 @@
 # 就离谱（jiulipu）
 
-选一个数字档位，摇一串数字，点「就离谱」，得到一段必须以这串数字为主角的荒诞小故事。
+摇出 10 个互不重复的数字，点「就离谱」，得到一段必须以这串数字为主角的荒诞小故事。
 
 - 前端 `apps/web`：Vite + React + TypeScript + Tailwind，结果卡片用 `html-to-image` 前端出图
 - 后端 `apps/api`：Go 1.23 + Gin + GORM + MySQL 8 + Redis 7，`net/http` 流式调用 DeepSeek（`stream=true`），SSE 回推前端
@@ -14,9 +14,9 @@ jiulipu/
 │   ├── api/              # Go 后端：配额、SSE 生成、历史、分享
 │   └── web/              # React 前端：首页摇号/流式故事、结果卡片、历史页、分享页
 ├── docs/
-│   ├── SPEC.md           # 产品规格：边界、交互、三档数字、L1–L3、限额
+│   ├── SPEC.md           # 产品规格：边界、交互、固定 10 位数字、限额
 │   ├── API_CONTRACT.md   # 接口契约：8 个端点与 SSE 事件、错误码
-│   ├── PROMPT_SPEC.md    # 提示词规格：约束、档位与等级指令、few-shot、拼接规则
+│   ├── PROMPT_SPEC.md    # 提示词规格 v4：酒后胡编引擎、参数、正文校验规则
 │   └── SCHEMA.sql        # 建表语句：devices、generations、daily_usage
 ├── deploy/prod/          # 生产部署：deploy.sh / rollback.sh / deploy-web.sh / compose / Nginx
 ├── ops.sh                # 运维统一入口（prod / rollback / web / status / logs）
@@ -37,8 +37,8 @@ jiulipu/
 | `REDIS_URL` | 是 | Redis 连接串，仅用于配额预占、限流、生成锁、quota 短缓存 |
 | `DAILY_LIMIT` | 否 | 每设备每日免费次数，默认 5 |
 | `RATE_LIMIT_PER_MINUTE` | 否 | 每分钟每 IP / 每设备请求上限，默认 60，超限 429 |
-| `CORS_ORIGIN` | 是 | 允许的前端来源，逗号分隔；本地联调需含 `http://localhost:5173` |
-| `VITE_API_BASE` | 否 | 前端专用（`apps/web/.env`），后端地址，默认 `http://localhost:3001` |
+| `CORS_ORIGIN` | 是 | 允许的前端来源，逗号分隔；本地联调需含 `http://localhost:17651` |
+| `VITE_API_BASE` | 否 | 前端专用（`apps/web/.env`），后端地址，默认 `http://localhost:19765` |
 
 复制样例文件后填写：`cp .env.example .env`。
 
@@ -65,11 +65,11 @@ AUTO_MIGRATE=true go run ./cmd/server
 自检：
 
 ```bash
-curl http://localhost:3001/health
-curl "http://localhost:3001/api/quota?deviceKey=test"
+curl http://localhost:19765/health
+curl "http://localhost:19765/api/quota?deviceKey=test"
 ```
 
-- 端口默认 `3001`，可用 `PORT` 覆盖；`GIN_MODE` 未设置时默认 `release`，本地要看路由表用 `GIN_MODE=debug`。
+- 端口默认 `19765`，可用 `PORT` 覆盖；`GIN_MODE` 未设置时默认 `release`，本地要看路由表用 `GIN_MODE=debug`。
 - Redis 不可用时服务仍会启动，`/health` 中 `redis` 字段为 `down`、`status` 为 `degraded`，配额查询回源 MySQL。
 - `MYSQL_DSN` 缺失时服务直接启动失败，不做降级。
 
@@ -77,19 +77,19 @@ curl "http://localhost:3001/api/quota?deviceKey=test"
 
 ```bash
 pnpm install                      # 仓库根目录，pnpm workspace
-pnpm --filter web dev             # http://localhost:5173
+pnpm --filter web dev             # http://localhost:17651
 pnpm --filter web build           # tsc --noEmit && vite build
 ```
 
-- 后端地址默认 `http://localhost:3001`，需要改时在 `apps/web/.env` 写 `VITE_API_BASE`。
-- 后端 `CORS_ORIGIN` 必须包含 `http://localhost:5173`，否则浏览器会拦掉所有请求。
+- 后端地址默认 `http://localhost:19765`，需要改时在 `apps/web/.env` 写 `VITE_API_BASE`。
+- 后端 `CORS_ORIGIN` 必须包含 `http://localhost:17651`，否则浏览器会拦掉所有请求。
 - 设备 ID 首次进入生成并存 `localStorage`（key：`jiulipu.deviceKey`，UUID v4），刷新不变。
 - 页内路由走 hash：`#/`（首页）、`#/history`（历史）、`#/s/<shareId>`（分享页）。
 - 结果卡片用 `html-to-image` 在浏览器里导出 1080×1440 PNG，服务端不渲染、不存储图片。
 
 ## 部署（自有 VPS + 域名）
 
-部署统一由 `./ops.sh` 驱动，细节见 [deploy/prod/DEPLOY.md](deploy/prod/DEPLOY.md)。架构：宿主机 Nginx（SSL + 前端静态站点，域名 `jiulipu.1fish.cc`）→ API 容器 `127.0.0.1:3001`；MySQL / Redis 用宿主机或托管实例。
+部署统一由 `./ops.sh` 驱动，细节见 [deploy/prod/DEPLOY.md](deploy/prod/DEPLOY.md)。架构：宿主机 Nginx（SSL + 前端静态站点，域名 `jiulipu.1fish.cc`）→ API 容器 `127.0.0.1:19765`；MySQL / Redis 用宿主机或托管实例。
 
 ```bash
 # 首次（可选：全新 VPS 先跑 deploy/prod/init-server.sh）

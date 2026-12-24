@@ -13,3 +13,9 @@ var InitUp string
 //
 //go:embed 000002_device_total_shakes.up.sql
 var DeviceTotalShakesUp string
+
+// DropTierLevelUp 000003 移除档位与离谱等级字段（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000003_drop_tier_level.up.sql
+var DropTierLevelUp string

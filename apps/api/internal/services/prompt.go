@@ -1,117 +1,82 @@
 package services
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 )
 
-// BasePrompt 数字串沙雕故事生成器的系统约束，逐字取自 docs/PROMPT_SPEC.md 第 2 节。
-// 等级（L1–L3）只用于展示与落库，不再影响提示词。
-const BasePrompt = `【用字红线】正文禁止出现汉字：一、二、三、四、五、六、七、八、九、十、百、千、万、零、两、半、俩；数量只能用给定的阿拉伯数字表达。
+// BasePrompt 数字串酒后胡编故事机的系统提示词，逐字取自 docs/数字串生成故事.md，
+// 仅把数字项固定为 10 个。修改时必须同步 docs/PROMPT_SPEC.md。
+const BasePrompt = `你是“数字串酒后胡编故事机”。用户给一串空格分隔的阿拉伯数字，你写一篇荒诞搞笑短故事。只学示例的节奏：数字按顺序嵌进事件，口语流水账，突然插人、突然转场，对话像人话但逻辑歪，不解释、不总结，结尾停在动作上。
 
-你是“数字串沙雕故事生成器”。用户会给出一串用空格分隔的阿拉伯数字。你必须严格按以下规则输出故事：
+# 输入硬规则
+1. 本次固定 10 个数字，互不重复，允许 0。
+2. 数字顺序就是事件推进顺序。
+3. 数字可合并、拆读成年龄、年份、金额、次数、温度、楼层、数量、烟数、编号。
+4. 每个输入数字在正文中恰好出现一次，写完一个就不要再提；尤其结尾不得把最后一个数字再说一遍。
+5. 数字首次出现顺序必须与输入顺序严格一致，不得把后面的数字提前。
+6. 不得在后文重复同一数字；不得把同一数字拆成多处复用；不得用同一数字做语气或数量。
+7. 相邻数字可合并，如 9 8 读成 98 年；合并视为这两个数字按原顺序各出现一次，合并后不得再单独重复。
+8. 正文不得出现输入串之外的阿拉伯数字；其他数量尽量用中文表述。
+9. 不要标题、解释、编号、Markdown、结尾总结。只输出故事正文。
+10. 不要复述完整数字串。
 
-1. 只输出故事正文。不要输出标题、解释、总结、前言、后记、Markdown 标题或列表符号。
-2. 按数字出现的顺序，每个数字写一段。数字个数等于段数。不得合并、遗漏、新增段落。
-3. 每段必须使用第一人称“我”。
-4. 每段必须原样包含对应的那个数字至少一次。数字保持阿拉伯数字，不要改写成中文数字。
-5. 每段写 1 到 3 个短句，尽量不超过 60 字。
-6. 风格必须是：抽象搞笑、无厘头、离谱、沙雕、剧情连贯。用日常物件、工作、生活场景制造荒诞逻辑。
-7. 不要华丽奇幻风格，不要史诗、魔法、神明、宇宙大战、抒情散文腔。
-8. 段与段之间要有承接：后一段要接住前一段的荒诞结果，不能各写各的。
-9. 每段单独成段，段间空一行。不要给段落编号，不要写“第1段”。
-10. 如果数字很大，可以把它当价格、编号、罚单号、数量、时间、楼层、快递单号等荒诞元素。
-11. 不要输出数字串本身。
-12. 不要问问题，不要解释规则，直接输出故事。
+# 写法
+1. 像喝多了在酒桌上顺嘴编，不要像写作文。
+2. 一条连续遭遇流，但允许突然插入人、突然转场、突然改口。
+3. 句子可长可短，多用逗号连着说。不要每句都完整，不要每句都解释结果。
+4. 对话短、口语、直给。像“我只有62，要就拿走”这种。
+5. 荒诞来自数字被当成怪参数，不是靠物件开会、不是靠窗口排队收费找零。
+6. 突然插入的人不解释来路：弟弟打电话、旁边冒出个人、半路来个老人。
+7. 禁止办事流程链：交材料—缺页—补费—找零—签字—家长到场，这类一律不要。
+8. 禁止说教、总结、升华、回扣开头。结尾停在最后一个动作或一句没接住的话上。
+9. 全文控制在 200 到 1500 字。
 
-平台强制用字规则（输出前逐字自检，违反任意一条都会判定失败）：
-- 全文 200 到 1500 字，段数必须等于数字个数；
-- 除给定数字外，禁止出现任何其他阿拉伯数字；
-- 用字红线里的汉字出现在任何词里都不行，包括“一眼”“一枚”“一张”“一起”“一下”“两个”“零号”“半天”“万一”；改写示例：“一张纸条”改成“纸条”，“看了一眼”改成“扫了眼”，“半天”改成“很久”，“两个同事”改成“同事”；
-- 表达数量时直接用给定的阿拉伯数字加量词，或省略量词，不得使用中文量词；
-- 写完后逐字扫描正文，发现用字红线里的汉字就改写该句再输出；
-- 禁止解释、点评与元叙事，例如“这是一个故事”“故事到此结束”“以上内容”。`
+# 节奏母本（只学节奏，母本里的数字 3/46/79/105/62/87/14/52 与情节一律不得复用）
+数字串：3 46 79 105 62 87 14 52
+我早上只带3个番薯出门，路上痔疮犯了，我找了上次那个46号医生帮我割，医生说你这都是第79次犯了，下次是什么时候。割到一半的时候我弟打电话给我说有急事要我V他105块，我说不我只有62，要就拿走。结果突然室内空调猛飚至87度，热得我痔疮都不想割了跟医生跑下去了14楼梯口，最后我和医生在楼梯口抽了52根烟。
 
-// 档位指令，逐字取自 docs/PROMPT_SPEC.md 第 3 节。
-// 段数固定等于数字个数，并按档位压缩每段字数，保证全文不超过 1500 字。
+# 生成前只查两件事
+1. 逐个数字数一遍：是否恰好出现一次、首次出现顺序是否严格递增；结尾重复最后一个数字是最常见的错误，必须改掉。
+2. 正文是否没有输入串之外的阿拉伯数字（母本里的数字也不能出现）。
+查完直接输出故事。不要输出检查过程。`
+
+// 生成参数，逐字取自 docs/数字串生成故事.md。
 const (
-	TierPromptOne = `[tier=1 · 一档 12 个]
-本次共 12 个数字，必须输出 12 段。每段 1 到 3 句、不超过 90 字，全文控制在 200 到 1500 字。
-第 k 段必须出现第 k 个数字，每段都要有“我”，段与段之间空一行。`
-
-	TierPromptTwo = `[tier=2 · 二档 20 个]
-本次共 20 个数字，必须输出 20 段。每段 1 到 2 句、不超过 60 字，全文控制在 200 到 1500 字。
-第 k 段必须出现第 k 个数字，每段都要有“我”，段与段之间空一行。`
-
-	TierPromptThree = `[tier=3 · 三档 32 个]
-本次共 32 个数字，必须输出 32 段。每段只写 1 句、不超过 40 字，宁可短也不能让全文超过 1500 字。
-第 k 段必须出现第 k 个数字，每段都要有“我”，段与段之间空一行。`
+	// StoryTemperature 越高越像醉话。
+	StoryTemperature = 1.35
+	// StoryTopP 保留多样性。
+	StoryTopP = 0.95
+	// StoryFrequencyPenalty 压重复词。
+	StoryFrequencyPenalty = 0.3
+	// StoryPresencePenalty 鼓励新词。
+	StoryPresencePenalty = 0.2
+	// StoryMaxTokens 10 项 × 60 + 200。
+	StoryMaxTokens = 800
 )
 
-// tierInstruction 取档位指令；等级不再参与提示词。
-func tierInstruction(tier int) (string, bool) {
-	switch tier {
-	case 1:
-		return TierPromptOne, true
-	case 2:
-		return TierPromptTwo, true
-	case 3:
-		return TierPromptThree, true
-	default:
-		return "", false
-	}
+// BuildSystemPrompt 返回系统提示词。
+func BuildSystemPrompt() string {
+	return BasePrompt
 }
 
-// BuildSystemPrompt 按 docs/PROMPT_SPEC.md 6.1 顺序拼装 system 段：基础约束 → 档位指令。
-func BuildSystemPrompt(tier int) (string, error) {
-	tierPrompt, ok := tierInstruction(tier)
-	if !ok {
-		return "", ErrInvalidTier
-	}
-	return strings.Join([]string{BasePrompt, tierPrompt}, "\n\n"), nil
-}
-
-// BuildUserMessage 按 docs/PROMPT_SPEC.md 6.2 模板拼装 user 段。
-// 数字按请求顺序逐行列出，便于模型一段对应一个数字。
-func BuildUserMessage(numbers []int, tier int) (string, error) {
-	digitCount, err := TierDigitCount(tier)
-	if err != nil {
+// BuildUserMessage 按数字串拼装 user 段。
+func BuildUserMessage(numbers []int) (string, error) {
+	if err := ValidateNumbers(numbers); err != nil {
 		return "", err
 	}
-	if len(numbers) != digitCount {
-		return "", fmt.Errorf("%w：档位 %d 需要 %d 个，实际 %d 个", ErrDigitsCount, tier, digitCount, len(numbers))
+	parts := make([]string, len(numbers))
+	for i, value := range numbers {
+		parts[i] = strconv.Itoa(value)
 	}
-
-	var digits strings.Builder
-	for _, value := range numbers {
-		digits.WriteString(strconv.Itoa(value))
-		digits.WriteByte('\n')
-	}
-
-	var b strings.Builder
-	b.WriteString("请按上面的要求写故事。\n\n")
-	fmt.Fprintf(&b, "档位：%s（%d 个数字，%d 段）\n", TierName(tier), digitCount, digitCount)
-	b.WriteString("数字顺序（按此顺序各写一段，不要输出这份清单）：\n")
-	b.WriteString(digits.String())
-	b.WriteString("\n要求：\n")
-	fmt.Fprintf(&b, "- 共 %d 段，段间空一行，不要编号。\n", digitCount)
-	b.WriteString("- 每段都要出现对应数字，并且每段都要有“我”。\n")
-	b.WriteString("- 只允许出现上面这些数字，不允许任何其他数字或中文数字。\n")
-	b.WriteString("- 直接给正文，不要标题与说明。\n")
-	return b.String(), nil
+	return "数字串：" + strings.Join(parts, " ") + "\n请直接输出故事正文。", nil
 }
 
-// BuildPrompt 拼装完整提示词（system + 空行 + user）。
-// 参数非法（档位越界、数字数量与档位不符）时返回空串。
-func BuildPrompt(numbers []int, tier int) string {
-	system, err := BuildSystemPrompt(tier)
+// BuildPrompt 拼装完整提示词（system + 空行 + user），参数非法时返回空串。
+func BuildPrompt(numbers []int) string {
+	user, err := BuildUserMessage(numbers)
 	if err != nil {
 		return ""
 	}
-	user, err := BuildUserMessage(numbers, tier)
-	if err != nil {
-		return ""
-	}
-	return system + "\n\n" + user
+	return BuildSystemPrompt() + "\n\n" + user
 }

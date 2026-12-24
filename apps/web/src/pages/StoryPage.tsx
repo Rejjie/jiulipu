@@ -11,13 +11,9 @@ interface StoryPageProps {
 function toCardData(data: ShareData): StoryCardData {
   return {
     storyId: data.storyId,
-    tier: data.tier,
     digits: data.digits,
     segments: data.segments,
     story: data.story,
-    level: data.level,
-    levelName: data.levelName,
-    absurdValue: data.absurdValue,
     createdAt: data.createdAt,
   }
 }

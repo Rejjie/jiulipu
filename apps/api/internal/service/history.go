@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Rejjie/jiulipu/apps/api/internal/models"
-	"github.com/Rejjie/jiulipu/apps/api/internal/services"
 )
 
 // 历史列表分页与摘要口径。
@@ -33,16 +32,12 @@ var ErrInvalidCursor = newStoryError(CodeInvalidCursor, MessageInvalidCursor, 40
 
 // HistoryItem 历史列表单条记录，字段见 docs/API_CONTRACT.md 第 4 节。
 type HistoryItem struct {
-	StoryID     string `json:"storyId"`
-	Tier        int    `json:"tier"`
-	DigitCount  int    `json:"digitCount"`
-	Digits      []int  `json:"digits"`
-	Level       int    `json:"level"`
-	LevelName   string `json:"levelName"`
-	AbsurdValue int    `json:"absurdValue"`
-	Excerpt     string `json:"excerpt"`
-	Chars       int    `json:"chars"`
-	CreatedAt   string `json:"createdAt"`
+	StoryID    string `json:"storyId"`
+	DigitCount int    `json:"digitCount"`
+	Digits     []int  `json:"digits"`
+	Excerpt    string `json:"excerpt"`
+	Chars      int    `json:"chars"`
+	CreatedAt  string `json:"createdAt"`
 }
 
 // TopDigit 出现次数最多的数字；count 为 0 时列表返回 null。
@@ -55,7 +50,6 @@ type TopDigit struct {
 type HistoryStats struct {
 	TotalShakes      int       `json:"totalShakes"`
 	TotalGenerations int       `json:"totalGenerations"`
-	MaxLevel         int       `json:"maxLevel"`
 	TopDigit         *TopDigit `json:"topDigit"`
 }
 
@@ -120,7 +114,7 @@ func (s *HistoryService) List(ctx context.Context, deviceKey, rawCursor string, 
 	return HistoryPage{Items: items, NextCursor: nextCursor, Stats: stats}, nil
 }
 
-// Stats 汇总设备累计摇号、成功生成次数、最高等级与最常出现数字。
+// Stats 汇总设备累计摇号次数、成功生成次数与最常出现数字。
 func (s *HistoryService) Stats(ctx context.Context, deviceKey string) (HistoryStats, error) {
 	var stats HistoryStats
 
@@ -132,18 +126,13 @@ func (s *HistoryService) Stats(ctx context.Context, deviceKey string) (HistorySt
 	}
 	stats.TotalShakes = int(shakes)
 
-	var aggregate struct {
-		Total    int
-		MaxLevel int
-	}
+	var total int64
 	if err := s.db.WithContext(ctx).Model(&models.Generation{}).
-		Select("COUNT(*) AS total, COALESCE(MAX(level), 0) AS max_level").
 		Where("device_id = ? AND status = ?", deviceKey, generationStatusSuccess).
-		Scan(&aggregate).Error; err != nil {
-		return HistoryStats{}, fmt.Errorf("统计生成次数与最高等级失败: %w", err)
+		Count(&total).Error; err != nil {
+		return HistoryStats{}, fmt.Errorf("统计生成次数失败: %w", err)
 	}
-	stats.TotalGenerations = aggregate.Total
-	stats.MaxLevel = aggregate.MaxLevel
+	stats.TotalGenerations = int(total)
 
 	top, err := s.topDigit(ctx, deviceKey)
 	if err != nil {
@@ -187,15 +176,11 @@ func clampHistoryLimit(limit int) int {
 
 func historyItemFrom(row models.Generation) HistoryItem {
 	item := HistoryItem{
-		StoryID:     row.PublicID,
-		Tier:        int(row.Tier),
-		DigitCount:  int(row.DigitCount),
-		Digits:      nonNilDigits(row.Digits),
-		Level:       int(row.Level),
-		LevelName:   services.LevelName(int(row.Level)),
-		AbsurdValue: int(row.AbsurdValue),
-		Chars:       int(row.Chars),
-		CreatedAt:   row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
+		StoryID:    row.PublicID,
+		DigitCount: int(row.DigitCount),
+		Digits:     nonNilDigits(row.Digits),
+		Chars:      int(row.Chars),
+		CreatedAt:  row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
 	}
 	if row.Story != nil {
 		item.Excerpt = excerptOf(*row.Story, historyExcerptRunes)

@@ -25,7 +25,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
     <li className="space-y-3 rounded-2xl border border-paper/12 bg-paper/[0.02] px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="rounded-full border border-acid/35 bg-acid/10 px-3 py-0.5 text-xs font-semibold text-acid">
-          L{item.level} {item.levelName}
+          {item.digitCount} 个数字
         </span>
         <span className="text-xs tabular-nums text-paper/40">{formatDateTime(item.createdAt)}</span>
       </div>
@@ -117,15 +117,11 @@ export function HistoryPage() {
           </a>
         </header>
 
-        <section aria-label="累计统计" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <section aria-label="累计统计" className="grid grid-cols-3 gap-2.5">
           <StatCell label="总摇号" value={stats === null ? '--' : String(stats.totalShakes)} />
           <StatCell
             label="总生成"
             value={stats === null ? '--' : String(stats.totalGenerations)}
-          />
-          <StatCell
-            label="最高等级"
-            value={stats === null || stats.maxLevel <= 0 ? '--' : `L${stats.maxLevel}`}
           />
           <StatCell
             label="最常出现数字"

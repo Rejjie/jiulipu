@@ -72,23 +72,17 @@ func TestHistoryItemFrom(t *testing.T) {
 	story := "那天 233 号楼的电梯在 7 点整停了。"
 	createdAt := time.Date(2026, 12, 24, 2, 0, 12, 0, time.UTC)
 	row := models.Generation{
-		PublicID:    "aB3dK9mQ2xY7abcdefghij",
-		Tier:        1,
-		DigitCount:  12,
-		Digits:      nil,
-		Level:       2,
-		AbsurdValue: 42,
-		Story:       &story,
-		Chars:       18,
-		CreatedAt:   createdAt,
+		PublicID:   "aB3dK9mQ2xY7abcdefghij",
+		DigitCount: 10,
+		Digits:     nil,
+		Story:      &story,
+		Chars:      18,
+		CreatedAt:  createdAt,
 	}
 
 	item := historyItemFrom(row)
 	if item.Digits == nil {
 		t.Fatal("digits 为 null 时应回落为空数组")
-	}
-	if item.LevelName != "开始失控" {
-		t.Fatalf("levelName = %q, want 开始失控", item.LevelName)
 	}
 	if item.CreatedAt != "2026-12-24T10:00:12+08:00" {
 		t.Fatalf("createdAt = %q, want 东八区 RFC3339", item.CreatedAt)
@@ -100,22 +94,20 @@ func TestHistoryItemFrom(t *testing.T) {
 
 func TestShareTitleAndText(t *testing.T) {
 	detail := StoryDetail{
-		StoryID:   "aB3dK9mQ2xY7abcdefghij",
-		Digits:    []int{233, 7, 404},
-		Level:     2,
-		LevelName: "开始失控",
-		Story:     strings.Repeat("离", shareTextRunes+10),
+		StoryID: "aB3dK9mQ2xY7abcdefghij",
+		Digits:  []int{233, 7, 404},
+		Story:   strings.Repeat("离", shareTextRunes+10),
 	}
 
-	if title := shareTitleOf(detail); title != "就离谱 · L2 开始失控" {
+	if title := shareTitleOf(detail); title != "就离谱 · 数字瞎编机" {
 		t.Fatalf("shareTitleOf = %q", title)
 	}
 	text := shareTextOf(detail)
-	if !strings.HasPrefix(text, "摇出 3 个数字，得到一段 L2「开始失控」的故事：") {
+	if !strings.HasPrefix(text, "摇出 3 个数字，得到一段「数字瞎编机」的故事：") {
 		t.Fatalf("分享文案前缀不符: %q", text)
 	}
 	// 摘要按 rune 截断后再拼一个省略号。
-	if len([]rune(text)) != len([]rune("摇出 3 个数字，得到一段 L2「开始失控」的故事："))+shareTextRunes+1 {
+	if len([]rune(text)) != len([]rune("摇出 3 个数字，得到一段「数字瞎编机」的故事："))+shareTextRunes+1 {
 		t.Fatalf("分享文案长度异常: %d", len([]rune(text)))
 	}
 }

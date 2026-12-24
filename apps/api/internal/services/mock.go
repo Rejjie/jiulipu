@@ -6,34 +6,30 @@ import (
 	"strings"
 )
 
-// mock 段落模板：每段都含“我”和占位数字，且刻意避开中文数字字符集（一二三…零两半），
-// 保证覆盖率、段数与第一人称结构校验可通过。
-var mockParagraphs = []string{
-	"我在楼下捡到 %d 号通知单，上面写着我的工位要搬到楼道。",
-	"我拿着通知单去 %d 号窗口盖章，对方让我先把表格折成纸飞机。",
-	"我把纸飞机放进 %d 号抽屉，抽屉里全是我昨天写废的检讨。",
-	"我打开 %d 号柜子找胶带，胶带却自己滚去给保安登记。",
-	"我追着胶带跑到 %d 号电梯，电梯说自己今天只走楼梯。",
-	"我只好爬楼到 %d 层，发现整层同事都在给打印机喂饼干。",
-	"我往打印机里塞了 %d 张纸，它吐出辞职信，签的是我的名字。",
-	"我拿着辞职信去 %d 号会议室，椅子正排队等我签字。",
-	"我签完字回到 %d 号工位，工位已经被改成自动售货机。",
-	"我拍了拍 %d 号售货机，它掉出胸牌，胸牌上写着我的名字。",
-	"我戴上胸牌去 %d 号前台报到，前台说我的岗位是给风签名。",
-	"我在 %d 号窗口给风签完名，风把我的排班表吹到楼顶。",
-	"我爬到楼顶捡排班表，表上多写着：负责给 %d 号云打卡。",
-	"我对着 %d 号云打卡成功，整栋楼的灯同时给我鼓掌。",
+// mockSentences 每句恰好出现一个数字，按输入顺序拼成一篇连续故事，
+// 保证“恰好一次、顺序递增、无额外数字、200 字以上”可通过正文校验。
+var mockSentences = []string{
+	"我早上揣着 %d 块钱出门，楼下早餐摊说这钱只够买走老板的叹气。",
+	"我端着叹气去 %d 号窗口退，窗口说叹气概不退换，只能换成排队号码。",
+	"我捏着 %d 号纸条蹲在走廊，旁边冒出来个老人问我借火，他手里攥着张彩票。",
+	"彩票上的 %d 被雨水泡花了，老人说没事，反正中奖号码是他孙子随手写的。",
+	"我陪老人去 %d 楼兑奖，电梯半路改口说今天只负责往上不负责往下。",
+	"我们爬楼梯爬到 %d 层，撞见保洁阿姨正拿拖把给消防栓梳头。",
+	"消防栓吐出一张 %d 元的发票，抬头写着我小学同桌的名字。",
+	"我拿着发票找到 %d 号工位，工位上坐着个正在给仙人掌开会的组长。",
+	"组长让我把发票折成 %d 只纸鹤，说这样报销流程能快一点。",
+	"我折到 %d 只的时候，纸鹤自己飞起来去财务室排队了。",
 }
 
-// mockDroppedParagraph 用于模拟“漏掉数字”的失败场景：不含任何数字，也不含第一人称。
-var mockDroppedParagraph = "走廊尽头的灯忽然亮起，管理员把登记簿合上又翻开。"
+// mockDroppedSentence 模拟“漏掉数字”的失败场景：不含任何数字。
+var mockDroppedSentence = "走廊尽头的灯忽然亮起，管理员把登记簿合上又翻开，谁也没说话。"
 
 // MockGenerator 未配置 DeepSeek key 时的本地生成器，不依赖外部网络。
 type MockGenerator struct {
 	dropDigits bool
 }
 
-// NewMockGenerator 构造 mock 生成器；dropDigits 为真时故意漏掉部分数字，用于验证失败不扣次。
+// NewMockGenerator 构造 mock 生成器；dropDigits 为真时故意漏掉一个数字，用于验证失败不扣次。
 func NewMockGenerator(dropDigits bool) *MockGenerator {
 	return &MockGenerator{dropDigits: dropDigits}
 }
@@ -71,20 +67,20 @@ func (g *MockGenerator) Generate(_ context.Context, req StoryRequest) (string, e
 	return g.buildStory(req.Numbers), nil
 }
 
-// buildStory 按数字顺序逐段生成，段间空一行；dropDigits 时把中间一段替换成无数字段落。
+// buildStory 按数字顺序拼接句子；dropDigits 时把中间一句替换成无数字句子。
 func (g *MockGenerator) buildStory(numbers []int) string {
 	dropIndex := -1
 	if g.dropDigits && len(numbers) > 0 {
 		dropIndex = len(numbers) / 2
 	}
 
-	paragraphs := make([]string, 0, len(numbers))
+	var b strings.Builder
 	for index, number := range numbers {
 		if index == dropIndex {
-			paragraphs = append(paragraphs, mockDroppedParagraph)
+			b.WriteString(mockDroppedSentence)
 			continue
 		}
-		paragraphs = append(paragraphs, fmt.Sprintf(mockParagraphs[index%len(mockParagraphs)], number))
+		fmt.Fprintf(&b, mockSentences[index%len(mockSentences)], number)
 	}
-	return strings.Join(paragraphs, "\n\n")
+	return b.String()
 }

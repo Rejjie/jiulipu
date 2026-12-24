@@ -7,10 +7,9 @@ import type {
   ShareLink,
   StoryDetail,
   StoryErrorEvent,
-  Tier,
 } from '../types'
 
-const DEFAULT_API_BASE = 'http://localhost:3001'
+const DEFAULT_API_BASE = 'http://localhost:19765'
 
 export const apiBase = (import.meta.env.VITE_API_BASE ?? DEFAULT_API_BASE).replace(/\/+$/, '')
 
@@ -62,10 +61,8 @@ export async function fetchQuota(deviceKey: string, signal?: AbortSignal): Promi
 
 export interface StreamStoryOptions {
   deviceKey: string
-  tier: Tier
   digits: number[]
   totalShakes: number
-  totalGenerations: number
   signal: AbortSignal
   onMeta: (meta: MetaEvent) => void
   onDelta: (text: string) => void
@@ -109,10 +106,8 @@ export async function streamStory(options: StreamStoryOptions): Promise<DoneEven
       'X-Device-Id': options.deviceKey,
     },
     body: JSON.stringify({
-      tier: options.tier,
       digits: options.digits,
       totalShakes: options.totalShakes,
-      totalGenerations: options.totalGenerations,
     }),
     signal: options.signal,
   })

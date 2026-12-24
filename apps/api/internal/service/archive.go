@@ -25,49 +25,42 @@ const (
 const (
 	// shareTextRunes 分享文案里引用的故事摘要长度。
 	shareTextRunes = 80
+	// shareTitleSuffix 分享标题固定后缀。
+	shareTitleSuffix = "数字瞎编机"
 	// shareURLPrefix 站内分享路径前缀，前端按 hash 路由打开。
 	shareURLPrefix = "/#/s/"
 )
 
 // StoryDetail 单条故事详情，字段见 docs/API_CONTRACT.md 第 5 节。
 type StoryDetail struct {
-	StoryID     string             `json:"storyId"`
-	Tier        int                `json:"tier"`
-	Digits      []int              `json:"digits"`
-	Level       int                `json:"level"`
-	LevelName   string             `json:"levelName"`
-	AbsurdValue int                `json:"absurdValue"`
-	Story       string             `json:"story"`
-	Chars       int                `json:"chars"`
-	Coverage    float64            `json:"coverage"`
-	CreatedAt   string             `json:"createdAt"`
-	Segments    []services.Segment `json:"segments"`
+	StoryID   string             `json:"storyId"`
+	Digits    []int              `json:"digits"`
+	Story     string             `json:"story"`
+	Chars     int                `json:"chars"`
+	Coverage  float64            `json:"coverage"`
+	CreatedAt string             `json:"createdAt"`
+	Segments  []services.Segment `json:"segments"`
 }
 
 // ShareData 公开分享数据，任何人持 shareId 可读。
 type ShareData struct {
-	ShareID     string             `json:"shareId"`
-	StoryID     string             `json:"storyId"`
-	Tier        int                `json:"tier"`
-	DigitCount  int                `json:"digitCount"`
-	Digits      []int              `json:"digits"`
-	Level       int                `json:"level"`
-	LevelName   string             `json:"levelName"`
-	AbsurdValue int                `json:"absurdValue"`
-	Story       string             `json:"story"`
-	Chars       int                `json:"chars"`
-	CreatedAt   string             `json:"createdAt"`
-	Segments    []services.Segment `json:"segments"`
+	ShareID    string             `json:"shareId"`
+	StoryID    string             `json:"storyId"`
+	DigitCount int                `json:"digitCount"`
+	Digits     []int              `json:"digits"`
+	Story      string             `json:"story"`
+	Chars      int                `json:"chars"`
+	CreatedAt  string             `json:"createdAt"`
+	Segments   []services.Segment `json:"segments"`
 }
 
 // ShareLink 分享文案与站内链接。shareId 直接复用 stories 的 public_id，不额外存储。
 type ShareLink struct {
-	ShareID     string `json:"shareId"`
-	StoryID     string `json:"storyId"`
-	Title       string `json:"title"`
-	Text        string `json:"text"`
-	URL         string `json:"url"`
-	AbsurdValue int    `json:"absurdValue"`
+	ShareID string `json:"shareId"`
+	StoryID string `json:"storyId"`
+	Title   string `json:"title"`
+	Text    string `json:"text"`
+	URL     string `json:"url"`
 }
 
 // ArchiveService 读取已归档的故事并生成分享数据，不写库、不消耗配额。
@@ -100,12 +93,11 @@ func (s *ArchiveService) CreateLink(ctx context.Context, deviceKey, storyID stri
 	}
 
 	return ShareLink{
-		ShareID:     detail.StoryID,
-		StoryID:     detail.StoryID,
-		Title:       shareTitleOf(detail),
-		Text:        shareTextOf(detail),
-		URL:         shareURLPrefix + detail.StoryID,
-		AbsurdValue: detail.AbsurdValue,
+		ShareID: detail.StoryID,
+		StoryID: detail.StoryID,
+		Title:   shareTitleOf(detail),
+		Text:    shareTextOf(detail),
+		URL:     shareURLPrefix + detail.StoryID,
 	}, nil
 }
 
@@ -121,18 +113,14 @@ func (s *ArchiveService) GetShare(ctx context.Context, shareID string) (ShareDat
 
 	story := strings.TrimSpace(*row.Story)
 	return ShareData{
-		ShareID:     row.PublicID,
-		StoryID:     row.PublicID,
-		Tier:        int(row.Tier),
-		DigitCount:  int(row.DigitCount),
-		Digits:      nonNilDigits(row.Digits),
-		Level:       int(row.Level),
-		LevelName:   services.LevelName(int(row.Level)),
-		AbsurdValue: int(row.AbsurdValue),
-		Story:       story,
-		Chars:       int(row.Chars),
-		CreatedAt:   row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
-		Segments:    services.BuildSegments(story, row.Digits),
+		ShareID:    row.PublicID,
+		StoryID:    row.PublicID,
+		DigitCount: int(row.DigitCount),
+		Digits:     nonNilDigits(row.Digits),
+		Story:      story,
+		Chars:      int(row.Chars),
+		CreatedAt:  row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
+		Segments:   services.BuildSegments(story, row.Digits),
 	}, nil
 }
 
@@ -162,27 +150,23 @@ func storyDetailFrom(row models.Generation) StoryDetail {
 		story = strings.TrimSpace(*row.Story)
 	}
 	return StoryDetail{
-		StoryID:     row.PublicID,
-		Tier:        int(row.Tier),
-		Digits:      nonNilDigits(row.Digits),
-		Level:       int(row.Level),
-		LevelName:   services.LevelName(int(row.Level)),
-		AbsurdValue: int(row.AbsurdValue),
-		Story:       story,
-		Chars:       int(row.Chars),
-		Coverage:    row.Coverage,
-		CreatedAt:   row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
-		Segments:    services.BuildSegments(story, row.Digits),
+		StoryID:   row.PublicID,
+		Digits:    nonNilDigits(row.Digits),
+		Story:     story,
+		Chars:     int(row.Chars),
+		Coverage:  row.Coverage,
+		CreatedAt: row.CreatedAt.In(UsageLocation).Format(time.RFC3339),
+		Segments:  services.BuildSegments(story, row.Digits),
 	}
 }
 
 func shareTextOf(detail StoryDetail) string {
-	return fmt.Sprintf("摇出 %d 个数字，得到一段 L%d「%s」的故事：%s…",
-		len(detail.Digits), detail.Level, detail.LevelName, excerptOf(detail.Story, shareTextRunes))
+	return fmt.Sprintf("摇出 %d 个数字，得到一段「%s」的故事：%s…",
+		len(detail.Digits), shareTitleSuffix, excerptOf(detail.Story, shareTextRunes))
 }
 
 func shareTitleOf(detail StoryDetail) string {
-	return fmt.Sprintf("就离谱 · L%d %s", detail.Level, detail.LevelName)
+	return "就离谱 · " + shareTitleSuffix
 }
 
 func nonNilDigits(digits []int) []int {

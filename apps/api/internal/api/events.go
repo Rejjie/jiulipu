@@ -20,10 +20,9 @@ var allowedEventNames = map[string]struct{}{
 	eventSaveImage: {},
 }
 
-// eventBody 埋点请求体：只接受事件名与可选档位，禁止自由文本。
+// eventBody 埋点请求体：只接受事件名，禁止自由文本。
 type eventBody struct {
 	Event string `json:"event"`
-	Tier  *int   `json:"tier"`
 }
 
 // EventsHandler POST /api/events：记录前端埋点，不落库、不返回业务数据。
@@ -39,16 +38,7 @@ func EventsHandler() gin.HandlerFunc {
 			return
 		}
 
-		attrs := []any{"event", body.Event, "requestId", c.GetString("requestId")}
-		if body.Tier != nil {
-			if *body.Tier < 1 || *body.Tier > 3 {
-				respondError(c, http.StatusBadRequest, CodeInvalidRequest, MessageInvalidRequest)
-				return
-			}
-			attrs = append(attrs, "tier", *body.Tier)
-		}
-
-		slog.Info("埋点", attrs...)
+		slog.Info("埋点", "event", body.Event, "requestId", c.GetString("requestId"))
 		respondOK(c, gin.H{})
 	}
 }

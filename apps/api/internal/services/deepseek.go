@@ -26,8 +26,6 @@ var ErrDeltaWrite = errors.New("写增量文本失败")
 // StoryRequest 一次生成所需的全部输入，mock 与真实实现共用。
 type StoryRequest struct {
 	Numbers      []int
-	Tier         int
-	Level        int
 	SystemPrompt string
 	UserPrompt   string
 	Temperature  float64
@@ -189,11 +187,15 @@ type chatThinking struct {
 }
 
 type chatRequestBody struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Stream      bool          `json:"stream"`
-	Temperature float64       `json:"temperature"`
-	Thinking    chatThinking  `json:"thinking"`
+	Model            string        `json:"model"`
+	Messages         []chatMessage `json:"messages"`
+	Stream           bool          `json:"stream"`
+	Temperature      float64       `json:"temperature"`
+	TopP             float64       `json:"top_p"`
+	FrequencyPenalty float64       `json:"frequency_penalty"`
+	PresencePenalty  float64       `json:"presence_penalty"`
+	MaxTokens        int           `json:"max_tokens"`
+	Thinking         chatThinking  `json:"thinking"`
 }
 
 func (g *DeepSeekGenerator) buildBody(req StoryRequest, stream bool) ([]byte, error) {
@@ -203,9 +205,13 @@ func (g *DeepSeekGenerator) buildBody(req StoryRequest, stream bool) ([]byte, er
 			{Role: "system", Content: req.SystemPrompt},
 			{Role: "user", Content: req.UserPrompt},
 		},
-		Stream:      stream,
-		Temperature: req.Temperature,
-		Thinking:    chatThinking{Type: "disabled"},
+		Stream:           stream,
+		Temperature:      req.Temperature,
+		TopP:             StoryTopP,
+		FrequencyPenalty: StoryFrequencyPenalty,
+		PresencePenalty:  StoryPresencePenalty,
+		MaxTokens:        StoryMaxTokens,
+		Thinking:         chatThinking{Type: "disabled"},
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {

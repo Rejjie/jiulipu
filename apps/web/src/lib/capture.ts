@@ -53,7 +53,7 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 下载文件名带上等级，便于分享后一眼识别。 */
-export function cardFileName(level: number, storyId: string): string {
-  return `jiulipu-L${level}-${storyId}.png`
+/** 下载文件名带上故事 ID，便于分享后区分。 */
+export function cardFileName(storyId: string): string {
+  return `jiulipu-${storyId}.png`
 }

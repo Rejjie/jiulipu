@@ -1,12 +1,14 @@
 package services
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 )
 
-// numberTokenPattern 提取正文中的阿拉伯数字 token：连续 0-9，整串等值比对，见 docs/PROMPT_SPEC.md 7.1。
+// numberTokenPattern 提取正文中的阿拉伯数字 token：连续 0-9，整串等值比对，
+// 见 docs/数字串生成故事.md 与 docs/PROMPT_SPEC.md 7.1。
 var numberTokenPattern = regexp.MustCompile(`[0-9]+`)
 
 // numberTokens 返回正文中的全部数字 token，按出现顺序。
@@ -14,66 +16,70 @@ func numberTokens(story string) []string {
 	return numberTokenPattern.FindAllString(story, -1)
 }
 
-// uniqueNumbers 按首次出现顺序去重。
-func uniqueNumbers(numbers []int) []int {
-	seen := make(map[int]struct{}, len(numbers))
-	unique := make([]int, 0, len(numbers))
-	for _, value := range numbers {
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		unique = append(unique, value)
-	}
-	return unique
-}
-
-// CheckCoverage 计算数字覆盖率，并返回未命中的数字（按首次出现顺序，已去重）。
-// 命中判定为整串等值：正文里的 156 不会命中数字串中的 56，1314 不会被 13 与 14 拼凑命中。
-// 分母为数字串去重后的个数，见 docs/PROMPT_SPEC.md 7.1。
-// tier 用于校验数字数量与档位一致，不一致时无法给出可信覆盖率，返回 0 且全部数字视为缺失。
-func CheckCoverage(story string, numbers []int, tier int) (float64, []int) {
-	unique := uniqueNumbers(numbers)
-	want, err := TierDigitCount(tier)
-	if err != nil || len(numbers) != want {
-		return 0, unique
-	}
-
-	tokens := make(map[string]struct{})
-	for _, token := range numberTokens(story) {
-		tokens[token] = struct{}{}
-	}
-
-	matched := 0
-	missing := make([]int, 0, len(unique))
-	for _, value := range unique {
-		if _, ok := tokens[strconv.Itoa(value)]; ok {
-			matched++
-			continue
-		}
-		missing = append(missing, value)
-	}
-	return float64(matched) / float64(len(unique)), missing
-}
-
-// CoverageThreshold 返回档位的覆盖率阈值。docs/PROMPT_SPEC.md 7.1 规定所有档位都必须达到 100%。
-func CoverageThreshold(tier int) float64 {
-	return 1.0
-}
-
-// IsCoverageOK 判断覆盖率是否达到该档位阈值。
-func IsCoverageOK(coverage float64, tier int) bool {
-	return coverage >= CoverageThreshold(tier)
-}
-
-// FindExtraNumbers 返回正文中出现、但不在数字串里的数字（去重，按出现顺序）。
-// 用于判定“引入数字串外的新数值”这一硬约束违规。
-func FindExtraNumbers(story string, numbers []int) []int {
-	allowed := make(map[string]struct{}, len(numbers))
+// allowedTokens 允许出现的数字 token：输入项本身，以及相邻两项的合并写法（9 8 → 98）。
+func allowedTokens(numbers []int) map[string]struct{} {
+	allowed := make(map[string]struct{}, len(numbers)*2)
 	for _, value := range numbers {
 		allowed[strconv.Itoa(value)] = struct{}{}
 	}
+	for i := 0; i+1 < len(numbers); i++ {
+		allowed[strconv.Itoa(numbers[i])+strconv.Itoa(numbers[i+1])] = struct{}{}
+	}
+	return allowed
+}
 
+// CheckSequence 校验“每个数字恰好出现一次、首次出现顺序严格递增”，支持相邻数字合并。
+// 返回覆盖率、缺失数字与违规说明；顺序按贪心消费，合并项视为两项各出现一次。
+func CheckSequence(story string, numbers []int) (float64, []int, []string) {
+	counts := make([]int, len(numbers))
+	next := 0
+	for _, token := range numberTokens(story) {
+		if next < len(numbers) && token == strconv.Itoa(numbers[next]) {
+			counts[next]++
+			next++
+			continue
+		}
+		if next+1 < len(numbers) && token == strconv.Itoa(numbers[next])+strconv.Itoa(numbers[next+1]) {
+			counts[next]++
+			counts[next+1]++
+			next += 2
+			continue
+		}
+		for i := 0; i < next; i++ {
+			if token == strconv.Itoa(numbers[i]) {
+				counts[i]++
+				break
+			}
+		}
+	}
+
+	matched := 0
+	missing := make([]int, 0, len(numbers))
+	issues := make([]string, 0, 2)
+	for i, number := range numbers {
+		if counts[i] == 0 {
+			missing = append(missing, number)
+		} else {
+			matched++
+		}
+		if counts[i] > 1 {
+			issues = append(issues, fmt.Sprintf("数字 %d 出现 %d 次，应恰好一次", number, counts[i]))
+		}
+	}
+	if next != len(numbers) {
+		issues = append(issues, "数字首次出现顺序与输入不一致或存在缺失")
+	}
+
+	var coverage float64
+	if matched > 0 {
+		coverage = float64(matched) / float64(len(numbers))
+	}
+	return coverage, missing, issues
+}
+
+// FindExtraNumbers 返回正文中出现、但不属于输入项或相邻合并写法的数字（去重，按出现顺序）。
+func FindExtraNumbers(story string, numbers []int) []int {
+	allowed := allowedTokens(numbers)
 	seen := make(map[string]struct{})
 	extra := make([]int, 0)
 	for _, token := range numberTokens(story) {

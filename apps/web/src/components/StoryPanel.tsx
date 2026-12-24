@@ -1,15 +1,14 @@
-import type { MetaEvent, Phase, Segment } from '../types'
+import type { Phase, Segment } from '../types'
 
 interface StoryPanelProps {
   phase: Phase
   story: string
   segments: Segment[] | null
-  meta: MetaEvent | null
   error: string | null
   onRetry: () => void
 }
 
-const LOADING_COPY = '正在把 991 次电影塞进 128 岁的人生……'
+const LOADING_COPY = '正在把数字熬成酒后胡话……'
 
 function SegmentBody({ segments }: { segments: Segment[] }) {
   return (
@@ -27,20 +26,7 @@ function SegmentBody({ segments }: { segments: Segment[] }) {
   )
 }
 
-function LevelBadge({ meta }: { meta: MetaEvent }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-      <span className="rounded-full border border-acid/35 bg-acid/10 px-3 py-1 font-semibold text-acid">
-        L{meta.level} {meta.levelName}
-      </span>
-      <span className="text-paper/40">
-        离谱值 <span className="tabular-nums text-paper/70">{meta.absurdValue}</span>
-      </span>
-    </div>
-  )
-}
-
-export function StoryPanel({ phase, story, segments, meta, error, onRetry }: StoryPanelProps) {
+export function StoryPanel({ phase, story, segments, error, onRetry }: StoryPanelProps) {
   const generating = phase === 'generating'
   const showStory = story.length > 0
 
@@ -59,7 +45,7 @@ export function StoryPanel({ phase, story, segments, meta, error, onRetry }: Sto
         </div>
       ) : generating || showStory ? (
         <div className="space-y-4">
-          {generating ? (
+          {generating && (
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs text-paper/50 sm:text-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border border-paper/25 border-t-acid" />
@@ -69,8 +55,6 @@ export function StoryPanel({ phase, story, segments, meta, error, onRetry }: Sto
                 <div className="bar-slide h-px w-1/3 bg-acid/70" />
               </div>
             </div>
-          ) : (
-            meta !== null && <LevelBadge meta={meta} />
           )}
 
           <div aria-live="polite" aria-busy={generating}>
@@ -86,7 +70,7 @@ export function StoryPanel({ phase, story, segments, meta, error, onRetry }: Sto
         </div>
       ) : (
         <p className="text-sm text-paper/35">
-          {phase === 'idle' ? '先选个档位，摇一串数字' : '点「就离谱」，故事就出现在这里'}
+          {phase === 'idle' ? '先摇一串数字' : '点「就离谱」，故事就出现在这里'}
         </p>
       )}
     </section>

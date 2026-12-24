@@ -41,7 +41,7 @@ const (
 const (
 	generationStatusSuccess = "success"
 	generationStatusFailed  = "failed"
-	promptVersion           = "v3"
+	promptVersion           = "v4"
 	publicIDLength          = 22
 	base62Alphabet          = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
@@ -80,34 +80,26 @@ func newStoryError(code, message string, status int, cause error) *StoryError {
 type StreamRequest struct {
 	DeviceKey  string
 	Numbers    []int
-	Tier       int
 	ShakeCount int
 	Format     string
 }
 
 // StoryMeta meta 事件载荷，字段见 docs/API_CONTRACT.md 第 3 节。
 type StoryMeta struct {
-	StoryID     string `json:"storyId"`
-	Level       int    `json:"level"`
-	LevelName   string `json:"levelName"`
-	AbsurdValue int    `json:"absurdValue"`
-	Tier        int    `json:"tier"`
-	DigitCount  int    `json:"digitCount"`
-	Remaining   int    `json:"remaining"`
+	StoryID    string `json:"storyId"`
+	DigitCount int    `json:"digitCount"`
+	Remaining  int    `json:"remaining"`
 }
 
 // StoryResult done 事件载荷，在契约字段基础上追加 story 与 segments。
 type StoryResult struct {
-	StoryID     string
-	Level       int
-	LevelName   string
-	AbsurdValue int
-	Coverage    float64
-	Chars       int
-	Remaining   int
-	CreatedAt   time.Time
-	Story       string
-	Segments    []services.Segment
+	StoryID   string
+	Coverage  float64
+	Chars     int
+	Remaining int
+	CreatedAt time.Time
+	Story     string
+	Segments  []services.Segment
 }
 
 // StoryService 编排生成锁、配额预占、调用上游、校验与落库。
@@ -140,8 +132,6 @@ type StorySession struct {
 	publicID         string
 	meta             StoryMeta
 	generatorRequest services.StoryRequest
-	level            int
-	absurdValue      int
 	totalShakes      int
 	totalGenerations int
 	used             int
@@ -182,15 +172,9 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 	}
 
 	totalShakes := int(device.TotalShakes) + req.ShakeCount
-	level := services.ComputeLevel(totalShakes, totalGenerations)
-	absurdValue := services.AbsurdValue(totalShakes, totalGenerations)
 
-	systemPrompt, err := services.BuildSystemPrompt(req.Tier)
-	if err != nil {
-		session.Close()
-		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
-	}
-	userPrompt, err := services.BuildUserMessage(req.Numbers, req.Tier)
+	systemPrompt := services.BuildSystemPrompt()
+	userPrompt, err := services.BuildUserMessage(req.Numbers)
 	if err != nil {
 		session.Close()
 		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
@@ -202,23 +186,15 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 	}
 
 	session.publicID = publicID
-	session.level = level
-	session.absurdValue = absurdValue
 	session.totalShakes = totalShakes
 	session.totalGenerations = totalGenerations
 	session.meta = StoryMeta{
-		StoryID:     publicID,
-		Level:       level,
-		LevelName:   services.LevelName(level),
-		AbsurdValue: absurdValue,
-		Tier:        req.Tier,
-		DigitCount:  len(req.Numbers),
-		Remaining:   Remaining(s.limit, used, reserved),
+		StoryID:    publicID,
+		DigitCount: len(req.Numbers),
+		Remaining:  Remaining(s.limit, used, reserved),
 	}
 	session.generatorRequest = services.StoryRequest{
 		Numbers:      req.Numbers,
-		Tier:         req.Tier,
-		Level:        level,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   userPrompt,
 		Temperature:  services.StoryTemperature,
@@ -257,7 +233,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		return StoryResult{}, sess.streamFailure(ctx, streamErr, 0, startedAt)
 	}
 
-	check := services.CheckStory(story, sess.req.Numbers, sess.req.Tier)
+	check := services.CheckStory(story, sess.req.Numbers)
 	coverage = check.Coverage
 	if !check.Valid() {
 		// 同一预占内向上游非流式重试一次，不额外占用配额。
@@ -265,7 +241,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		if retryErr != nil {
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
 		}
-		check = services.CheckStory(retried, sess.req.Numbers, sess.req.Tier)
+		check = services.CheckStory(retried, sess.req.Numbers)
 		coverage = check.Coverage
 		if !check.Valid() {
 			sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
@@ -283,20 +259,17 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	}
 
 	return StoryResult{
-		StoryID:     sess.publicID,
-		Level:       sess.level,
-		LevelName:   services.LevelName(sess.level),
-		AbsurdValue: sess.absurdValue,
-		Coverage:    check.Coverage,
-		Chars:       chars,
-		Remaining:   remaining,
-		CreatedAt:   createdAt,
-		Story:       story,
-		Segments:    services.BuildSegments(story, sess.req.Numbers),
+		StoryID:   sess.publicID,
+		Coverage:  check.Coverage,
+		Chars:     chars,
+		Remaining: remaining,
+		CreatedAt: createdAt,
+		Story:     story,
+		Segments:  services.BuildSegments(story, sess.req.Numbers),
 	}, nil
 }
 
-// logGeneration 输出生成结果的结构化日志：只含 generationId/level/tier/耗时/coverage/status，
+// logGeneration 输出生成结果的结构化日志：只含 generationId/耗时/coverage/status，
 // 失败额外带 errorCode；不记录故事正文、提示词与密钥。
 func (sess *StorySession) logGeneration(coverage float64, err error, startedAt time.Time) {
 	event := "generate_success"
@@ -308,8 +281,7 @@ func (sess *StorySession) logGeneration(coverage float64, err error, startedAt t
 	attrs := []any{
 		"event", event,
 		"generationId", sess.publicID,
-		"level", sess.level,
-		"tier", sess.req.Tier,
+		"digitCount", len(sess.req.Numbers),
 		"latencyMs", time.Since(startedAt).Milliseconds(),
 		"coverage", coverage,
 		"status", status,
@@ -349,11 +321,8 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 	generation := models.Generation{
 		PublicID:         sess.publicID,
 		DeviceID:         sess.req.DeviceKey,
-		Tier:             uint8(sess.req.Tier),
 		DigitCount:       uint16(len(sess.req.Numbers)),
 		Digits:           sess.req.Numbers,
-		Level:            uint8(sess.level),
-		AbsurdValue:      uint32(sess.absurdValue),
 		TotalShakes:      uint32(sess.totalShakes),
 		TotalGenerations: uint32(sess.totalGenerations),
 		Chars:            0,
@@ -376,11 +345,8 @@ func (sess *StorySession) commit(ctx context.Context, story string, chars int, c
 	generation := models.Generation{
 		PublicID:         sess.publicID,
 		DeviceID:         sess.req.DeviceKey,
-		Tier:             uint8(sess.req.Tier),
 		DigitCount:       uint16(len(sess.req.Numbers)),
 		Digits:           sess.req.Numbers,
-		Level:            uint8(sess.level),
-		AbsurdValue:      uint32(sess.absurdValue),
 		TotalShakes:      uint32(sess.totalShakes),
 		TotalGenerations: uint32(sess.totalGenerations),
 		Story:            &story,

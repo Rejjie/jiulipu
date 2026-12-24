@@ -7,8 +7,8 @@ export type TrackEvent = 'shake' | 'save_image'
  * 上报埋点：优先 sendBeacon，不阻塞交互；任何失败都静默忽略。
  * 事件只用于计数，不携带故事正文与设备身份。
  */
-export function track(event: TrackEvent, tier?: number): void {
-  const payload = JSON.stringify(tier === undefined ? { event } : { event, tier })
+export function track(event: TrackEvent): void {
+  const payload = JSON.stringify({ event })
   const url = `${apiBase}/api/events`
 
   if (typeof navigator.sendBeacon === 'function') {
