@@ -16,22 +16,29 @@ import (
 const rateLimitWindow = time.Minute
 
 // rateCounter 限流计数所需的最小能力，便于单测替换为内存实现。
+// hit 必须是原子操作：计数与设置过期时间一次完成，否则计数键可能残留为永不过期。
 type rateCounter interface {
-	Incr(ctx context.Context, key string) (int64, error)
-	Expire(ctx context.Context, key string, ttl time.Duration) error
+	hit(ctx context.Context, key string, window time.Duration) (int64, error)
 }
+
+// rateLimitScript 原子完成“自增 + 首次设置过期 + 修复丢失的 TTL”。
+// 只判断 count == 1 会在 EXPIRE 失败后留下永不过期的键（本地曾出现 ratelimit:ip:::1 TTL=-1 卡死），
+// 因此额外检查 TTL < 0 自动补上。
+var rateLimitScript = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+`)
 
 // redisRateCounter 把 *redis.Client 适配成 rateCounter。
 type redisRateCounter struct {
 	client *redis.Client
 }
 
-func (r redisRateCounter) Incr(ctx context.Context, key string) (int64, error) {
-	return r.client.Incr(ctx, key).Result()
-}
-
-func (r redisRateCounter) Expire(ctx context.Context, key string, ttl time.Duration) error {
-	return r.client.Expire(ctx, key, ttl).Err()
+func (r redisRateCounter) hit(ctx context.Context, key string, window time.Duration) (int64, error) {
+	return rateLimitScript.Run(ctx, r.client, []string{key}, int(window.Seconds())).Int64()
 }
 
 // RateLimiter 固定窗口限流器：IP 与设备各一份计数，任一超限即拒绝。
@@ -53,15 +60,9 @@ func NewRateLimiter(client *redis.Client, limit int) *RateLimiter {
 
 // allow 对单个 key 计数并判断是否放行；计数失败按放行处理，由调用方记录日志。
 func (l *RateLimiter) allow(ctx context.Context, key string) (bool, error) {
-	count, err := l.counter.Incr(ctx, key)
+	count, err := l.counter.hit(ctx, key, l.window)
 	if err != nil {
 		return true, err
-	}
-	// 窗口从第一次计数开始计时，避免每个请求都把窗口往后推。
-	if count == 1 {
-		if err := l.counter.Expire(ctx, key, l.window); err != nil {
-			return true, err
-		}
 	}
 	return count <= int64(l.limit), nil
 }

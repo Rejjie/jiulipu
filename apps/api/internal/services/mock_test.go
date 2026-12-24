@@ -24,6 +24,7 @@ func TestMockGeneratorProducesValidPayload(t *testing.T) {
 }
 
 func TestMockGeneratorDropDigitsFailsCheck(t *testing.T) {
+	// dropDigits 会让 beats 少一条，数字位不够，必须判失败。
 	raw, err := NewMockGenerator(true).Generate(context.Background(), StoryRequest{
 		Numbers:    testNumbers,
 		EndingType: storyEndings[0],

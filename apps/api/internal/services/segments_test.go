@@ -47,7 +47,8 @@ func TestBuildSegmentsCoversMockStory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mock 输出不是合法 JSON: %v", err)
 	}
-	story := StripDigitMarkers(payload.Story)
+	// mock 只写占位符，注入数字后才是用户看到的正文。
+	story := SubstitutePlaceholders(payload.Story, testNumbers)
 	segments := BuildSegments(story, testNumbers)
 
 	var joined strings.Builder

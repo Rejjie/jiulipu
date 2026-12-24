@@ -13,25 +13,33 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// fakeRateCounter 进程内计数，替代 Redis INCR/EXPIRE 便于单测。
+// fakeRateCounter 进程内计数，替代 Redis 脚本便于单测；过期时间到点自动清零。
 type fakeRateCounter struct {
 	mu     sync.Mutex
 	counts map[string]int64
+	expiry map[string]time.Time
 	err    error
 }
 
-func (f *fakeRateCounter) Incr(_ context.Context, key string) (int64, error) {
+func (f *fakeRateCounter) hit(_ context.Context, key string, window time.Duration) (int64, error) {
 	if f.err != nil {
 		return 0, f.err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if deadline, ok := f.expiry[key]; ok && time.Now().After(deadline) {
+		delete(f.counts, key)
+		delete(f.expiry, key)
+	}
 	f.counts[key]++
+	if _, ok := f.expiry[key]; !ok {
+		f.expiry[key] = time.Now().Add(window)
+	}
 	return f.counts[key], nil
 }
 
-func (f *fakeRateCounter) Expire(_ context.Context, _ string, _ time.Duration) error {
-	return nil
+func newFakeCounter(err error) *fakeRateCounter {
+	return &fakeRateCounter{counts: map[string]int64{}, expiry: map[string]time.Time{}, err: err}
 }
 
 func newRateLimitRouter(limiter *RateLimiter) *gin.Engine {
@@ -43,7 +51,7 @@ func newRateLimitRouter(limiter *RateLimiter) *gin.Engine {
 }
 
 func TestRateLimitMiddlewareBlocksOverLimit(t *testing.T) {
-	limiter := &RateLimiter{counter: &fakeRateCounter{counts: map[string]int64{}}, limit: 2, window: time.Minute}
+	limiter := &RateLimiter{counter: newFakeCounter(nil), limit: 2, window: time.Minute}
 	router := newRateLimitRouter(limiter)
 
 	for attempt := 1; attempt <= 3; attempt++ {
@@ -77,7 +85,7 @@ func TestRateLimitMiddlewareBlocksOverLimit(t *testing.T) {
 
 func TestRateLimitMiddlewareAllowsWhenRedisFails(t *testing.T) {
 	limiter := &RateLimiter{
-		counter: &fakeRateCounter{counts: map[string]int64{}, err: errors.New("redis down")},
+		counter: newFakeCounter(errors.New("redis down")),
 		limit:   1,
 		window:  time.Minute,
 	}
@@ -105,7 +113,7 @@ func TestRateLimitMiddlewareWithoutRedisAllows(t *testing.T) {
 }
 
 func TestRateLimiterCountsDeviceKey(t *testing.T) {
-	limiter := &RateLimiter{counter: &fakeRateCounter{counts: map[string]int64{}}, limit: 1, window: time.Minute}
+	limiter := &RateLimiter{counter: newFakeCounter(nil), limit: 1, window: time.Minute}
 	ctx := context.Background()
 
 	if allowed, err := limiter.allow(ctx, "ratelimit:device:d1"); !allowed || err != nil {

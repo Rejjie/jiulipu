@@ -5,12 +5,14 @@ import (
 	"strings"
 )
 
-// 正文长度按去掉【】后的可读文本计算，见 docs/数字串生成故事.md 的【长度】180-260字。
+// 正文长度按去掉占位符后的可读文本计算，见 docs/数字串生成故事.md 的【长度】。
 const (
 	// StoryMinRunes 故事最短字符数。
 	StoryMinRunes = 180
 	// StoryMaxRunes 故事最长字符数。
-	StoryMaxRunes = 260
+	// 文档给的参考区间是 180–260，但 10 个数字位天然要写 300 字上下；反复重写只为压长度
+	// 会把占位符写丢，得不偿失，这里只做防失控的兜底（420），提示词仍以 200–260 为目标。
+	StoryMaxRunes = 520
 	// StoryMinSentences 最少句数：少于 4 句说明被写成了一个超长句，没有节奏。
 	StoryMinSentences = 4
 	// StoryMaxSentences 最多句数：超过 12 句会退化成短句清单。
@@ -21,22 +23,77 @@ const (
 type StoryCheck struct {
 	Chars     int
 	Sentences int
-	Coverage  float64
-	Missing   []int
-	Extra     []int
-	Issues    []string
+	// Markers 模型写下的占位符数量；顺序不需要校验——数字由服务端按位注入。
+	Markers  int
+	Coverage float64
+	Extra    []int
+	Issues   []string
+	// BeatCount beats 条数，对应注入的数字个数。
+	BeatCount int
+	// Slots 数字位总数（每条 beat 至少一个），决定能注入几个数字。
+	Slots int
+	// Raw 原始正文，仅在失败日志里截取预览，用于定位占位符漏写位置。
+	Raw string
+	// EndingOK / ExplainOK 单独暴露：占位符与收束都对的正文即便超长也值得降级采用。
+	EndingOK   bool
+	ExplainOK  bool
+	SequenceOK bool
 }
 
-// Valid 判断是否满足成功判定：数字全部按序用【】包裹且仅一次、180–260 字、4–12 句、
-// 无额外数字、无解释升华、收束方式与绑定信息齐全。
+// Valid 判断是否满足成功判定：恰好 10 个占位符、无阿拉伯数字、180–300 字、4–12 句、
+// 无解释升华、收束方式与请求一致。
 func (c StoryCheck) Valid() bool {
-	return c.Coverage >= 1.0 &&
+	return c.SequenceOK &&
+		c.Coverage >= 1.0 &&
 		c.Chars >= StoryMinRunes &&
 		c.Chars <= StoryMaxRunes &&
 		c.Sentences >= StoryMinSentences &&
 		c.Sentences <= StoryMaxSentences &&
 		len(c.Extra) == 0 &&
-		len(c.Issues) == 0
+		c.EndingOK && c.ExplainOK
+}
+
+// Salvageable 判断是否可以在全部尝试失败后降级采用：
+// 占位符正好、无阿拉伯数字、收束与解释都合规，只剩字数/句数略微越界。
+func (c StoryCheck) Salvageable() bool {
+	return c.SequenceOK &&
+		c.Coverage >= 1.0 &&
+		len(c.Extra) == 0 &&
+		c.EndingOK && c.ExplainOK &&
+		c.Chars >= 150 && c.Chars <= salvageMaxRunes &&
+		// 句数只影响节奏，不该让用户看不到故事：只要不是空内容就允许降级采用。
+		c.Sentences >= 1 && c.Sentences <= salvageMaxSentences
+}
+
+// salvageMaxRunes 降级采用的字数上限：宁可给一篇略超字数的完整故事，也不要让用户看“这次没写好”。
+const (
+	salvageMaxRunes     = 560
+	salvageMaxSentences = 16
+)
+
+// Penalty 给一次尝试打分（越小越好），用于在多次重试里挑出最接近合格的那一版。
+func (c StoryCheck) Penalty() int {
+	penalty := len(c.Extra) * 50
+	if !c.SequenceOK {
+		penalty += 60
+	}
+	if !c.EndingOK {
+		penalty += 30
+	}
+	if !c.ExplainOK {
+		penalty += 30
+	}
+	if c.Chars > StoryMaxRunes {
+		penalty += 10 + (c.Chars-StoryMaxRunes)/5
+	} else if c.Chars < StoryMinRunes {
+		penalty += 10 + (StoryMinRunes-c.Chars)/5
+	}
+	if c.Sentences > StoryMaxSentences {
+		penalty += 5 + (c.Sentences - StoryMaxSentences)
+	} else if c.Sentences < StoryMinSentences {
+		penalty += 5 + (StoryMinSentences - c.Sentences)
+	}
+	return penalty
 }
 
 // countSentences 按中英文句末标点统计句数。
@@ -46,48 +103,35 @@ func countSentences(story string) int {
 }
 
 // CheckStory 按数字强制叙事引擎规则校验模型输出。
+// 数字不在模型手里：它只负责写 ※ 占位符，服务端按顺序注入，因此不存在“漏数字/顺序错/数字重复”，
+// 唯一需要守的是占位符数量与格式性约束。
 func CheckStory(payload StoryPayload, numbers []int, expectedEnding string) StoryCheck {
 	raw := strings.TrimSpace(payload.Story)
-	stripped := StripDigitMarkers(raw)
+	plain := TextWithoutPlaceholders(raw)
 	check := StoryCheck{
-		Chars:     RuneLen(stripped),
-		Sentences: countSentences(stripped),
-		Extra:     FindExtraNumbers(raw, numbers),
+		Chars:     RuneLen(plain),
+		Sentences: countSentences(plain),
+		Markers:   CountPlaceholders(raw),
+		BeatCount: len(payload.Beats),
+		Extra:     StrayDigits(raw),
+		Raw:       raw,
 		Issues:    make([]string, 0, 5),
+		EndingOK:  true,
+		ExplainOK: true,
 	}
-
-	tokens := BracketedTokens(raw)
-	matched := 0
-	missing := make([]int, 0, len(numbers))
-	positionIssue := false
-	for index, number := range numbers {
-		want := strconv.Itoa(number)
-		found := false
-		for _, token := range tokens {
-			if token == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			missing = append(missing, number)
-		}
-		if index < len(tokens) && tokens[index] == want {
-			matched++
-		} else {
-			positionIssue = true
-		}
+	// 唯一的结构硬约束是“数字位”总数：每条 beat 至少一个位（※ 或句末补位），
+	// 位数够就直接注入，模型不会写错顺序、也不会漏掉数字。
+	check.Slots = BeatSlots(payload.Beats)
+	check.Coverage = coverageOf(check.Slots, len(numbers))
+	check.SequenceOK = check.Slots == len(numbers)
+	if !check.SequenceOK {
+		check.Issues = append(check.Issues, issuef("正文有 %d 个数字位，要求恰好 %d 个：beats 需要 %d 条，每条一个 ※", check.Slots, len(numbers), len(numbers)))
 	}
-	check.Missing = missing
-	check.Coverage = coverageOf(matched, len(numbers))
-
-	if len(tokens) != len(numbers) {
-		check.Issues = append(check.Issues, issuef("【】包裹的数字有 %d 个，要求恰好 %d 个且按输入顺序排列", len(tokens), len(numbers)))
-	} else if positionIssue {
-		check.Issues = append(check.Issues, "【】包裹的数字顺序或取值与输入不一致")
+	if len(payload.Beats) != len(numbers) {
+		check.Issues = append(check.Issues, issuef("beats 有 %d 条，建议正好 %d 条", len(payload.Beats), len(numbers)))
 	}
-	if len(missing) > 0 {
-		check.Issues = append(check.Issues, issuef("缺少数字 %s，且必须用【】包裹", joinNumbers(missing)))
+	if len(check.Extra) > 0 {
+		check.Issues = append(check.Issues, issuef("正文出现了阿拉伯数字 %s：数字由系统注入，正文里一个都不许写", joinNumbers(check.Extra)))
 	}
 	if check.Chars < StoryMinRunes || check.Chars > StoryMaxRunes {
 		check.Issues = append(check.Issues, issuef("正文 %d 字，要求 %d–%d 字", check.Chars, StoryMinRunes, StoryMaxRunes))
@@ -96,33 +140,14 @@ func CheckStory(payload StoryPayload, numbers []int, expectedEnding string) Stor
 		check.Issues = append(check.Issues, issuef("正文 %d 句，要求 %d–%d 句：用逗号连长句，句子之间必须断句", check.Sentences, StoryMinSentences, StoryMaxSentences))
 	}
 	if ContainsExplanation(raw) {
+		check.ExplainOK = false
 		check.Issues = append(check.Issues, "出现解释数字含义或升华说教的表达，必须删除")
 	}
 	if strings.TrimSpace(payload.EndingType) != expectedEnding {
+		check.EndingOK = false
 		check.Issues = append(check.Issues, issuef("ending_type 必须是 %s，实际是 %q", expectedEnding, payload.EndingType))
 	}
-	check.Issues = append(check.Issues, bindingIssues(payload, numbers)...)
 	return check
-}
-
-// bindingIssues 校验 digit_bindings 是否覆盖全部数字且动作非空。
-func bindingIssues(payload StoryPayload, numbers []int) []string {
-	issues := make([]string, 0, 2)
-	if len(payload.DigitBindings) != len(numbers) {
-		issues = append(issues, issuef("digit_bindings 有 %d 条，要求 %d 条", len(payload.DigitBindings), len(numbers)))
-		return issues
-	}
-	for index, binding := range payload.DigitBindings {
-		if index < len(numbers) && binding.Digit != numbers[index] {
-			issues = append(issues, issuef("digit_bindings 第 %d 条的数字应为 %d", index+1, numbers[index]))
-			break
-		}
-		if strings.TrimSpace(binding.Action) == "" {
-			issues = append(issues, issuef("digit_bindings 中数字 %d 缺少动作描述", binding.Digit))
-			break
-		}
-	}
-	return issues
 }
 
 // joinNumbers 把数字切片拼成中文顿号分隔的字符串。

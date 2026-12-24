@@ -10,29 +10,34 @@ import (
 	"unicode/utf8"
 )
 
-// StoryBinding 数字与剧情的绑定关系。
-type StoryBinding struct {
-	Digit  int    `json:"digit"`
-	Action string `json:"action"`
-}
-
 // StorySelfCheck 模型自检结果。
 type StorySelfCheck struct {
-	OrderOK         bool `json:"order_ok"`
-	OnlyGivenDigits bool `json:"only_given_digits"`
-	NoExplanation   bool `json:"no_explanation"`
-	EndingOK        bool `json:"ending_ok"`
+	Beats         int  `json:"beats"`
+	NoDigits      bool `json:"no_digits"`
+	NoExplanation bool `json:"no_explanation"`
+	EndingOK      bool `json:"ending_ok"`
 }
 
 // StoryPayload 数字强制叙事引擎的 JSON 输出信封。
+// 正文按 10 个 beats 返回：每条对应一个数字位置，服务端按数组下标注入数字，
+// 因此“数字漏写、重复、顺序错”在结构上不可能发生。
 type StoryPayload struct {
-	Digits        []int          `json:"digits"`
-	Story         string         `json:"story"`
-	DigitBindings []StoryBinding `json:"digit_bindings"`
-	EndingType    string         `json:"ending_type"`
-	MemeUsed      []string       `json:"meme_used"`
-	SelfCheck     StorySelfCheck `json:"self_check"`
-	Error         string         `json:"error"`
+	Beats      []string       `json:"beats"`
+	EndingType string         `json:"ending_type"`
+	MemeUsed   []string       `json:"meme_used"`
+	SelfCheck  StorySelfCheck `json:"self_check"`
+	Error      string         `json:"error"`
+	// Story 由 beats 顺序拼接得到，供校验与落库使用。
+	Story string `json:"-"`
+}
+
+// JoinBeats 按顺序拼接各段正文；每条自带标点，因此直接相连。
+func JoinBeats(beats []string) string {
+	var b strings.Builder
+	for _, beat := range beats {
+		b.WriteString(strings.TrimSpace(beat))
+	}
+	return b.String()
 }
 
 // ParseStoryPayload 解析模型返回的 JSON，容忍 Markdown 代码围栏与前后噪声。
@@ -53,13 +58,14 @@ func ParseStoryPayload(raw string) (StoryPayload, error) {
 	if payload.Error != "" {
 		return StoryPayload{}, fmt.Errorf("模型拒绝生成: %s", payload.Error)
 	}
+	payload.Story = JoinBeats(payload.Beats)
 	if strings.TrimSpace(payload.Story) == "" {
-		return StoryPayload{}, fmt.Errorf("story 为空")
+		return StoryPayload{}, fmt.Errorf("beats 为空")
 	}
 	return payload, nil
 }
 
-// StripDigitMarkers 去掉【】包裹符号，保留数字本身，用于展示、落库与分享。
+// StripDigitMarkers 去掉【】包裹符号，保留数字本身，仅用于兼容历史数据。
 func StripDigitMarkers(story string) string {
 	replaced := strings.NewReplacer("【", "", "】", "").Replace(story)
 	return strings.TrimSpace(replaced)
@@ -67,15 +73,15 @@ func StripDigitMarkers(story string) string {
 
 const (
 	extractSeekKey = iota
-	extractSeekColon
-	extractSeekQuote
-	extractInStory
+	extractSeekArray
+	extractSeekItem
+	extractInBeat
 )
 
-var jsonStoryKey = []byte(`"story"`)
+var jsonBeatsKey = []byte(`"beats"`)
 
-// StoryDeltaExtractor 从流式 JSON 片段中增量提取 story 字段并输出可展示文本，
-// 保证前端仍能逐字追加，而不是看到半截 JSON。
+// StoryDeltaExtractor 从流式 JSON 片段中增量提取 beats 数组的字符串内容，
+// 逐字输出给前端，保持打字机效果；结构异常时静默停止，由最终 JSON 解析兜底。
 type StoryDeltaExtractor struct {
 	buf   []byte
 	scan  int
@@ -88,7 +94,7 @@ func NewStoryDeltaExtractor() *StoryDeltaExtractor {
 	return &StoryDeltaExtractor{state: extractSeekKey}
 }
 
-// Feed 摄入一段上游增量，返回本次可展示的故事文本（已去掉【】）。
+// Feed 摄入一段上游增量，返回本次可展示的故事文本（尚未注入数字）。
 func (e *StoryDeltaExtractor) Feed(chunk string) string {
 	if e.done || chunk == "" {
 		return ""
@@ -98,41 +104,48 @@ func (e *StoryDeltaExtractor) Feed(chunk string) string {
 	for e.scan < len(e.buf) {
 		switch e.state {
 		case extractSeekKey:
-			index := bytes.Index(e.buf[e.scan:], jsonStoryKey)
+			index := bytes.Index(e.buf[e.scan:], jsonBeatsKey)
 			if index < 0 {
-				if remain := len(e.buf) - e.scan; remain > len(jsonStoryKey) {
-					e.scan = len(e.buf) - len(jsonStoryKey)
+				if remain := len(e.buf) - e.scan; remain > len(jsonBeatsKey) {
+					e.scan = len(e.buf) - len(jsonBeatsKey)
 				}
 				return out.String()
 			}
-			e.scan += index + len(jsonStoryKey)
-			e.state = extractSeekColon
-		case extractSeekColon:
-			index := bytes.IndexByte(e.buf[e.scan:], ':')
+			e.scan += index + len(jsonBeatsKey)
+			e.state = extractSeekArray
+		case extractSeekArray:
+			index := bytes.IndexByte(e.buf[e.scan:], '[')
 			if index < 0 {
+				e.scan = len(e.buf)
 				return out.String()
 			}
 			e.scan += index + 1
-			e.state = extractSeekQuote
-		case extractSeekQuote:
-			if e.buf[e.scan] == ' ' || e.buf[e.scan] == '\t' || e.buf[e.scan] == '\n' || e.buf[e.scan] == '\r' {
-				e.scan++
-				continue
+			e.state = extractSeekItem
+		case extractSeekItem:
+			if e.scan >= len(e.buf) {
+				return out.String()
 			}
-			if e.buf[e.scan] != '"' {
-				// 结构异常，放弃流式提取，等待最终 JSON 解析兜底。
+			current := e.buf[e.scan]
+			switch current {
+			case ' ', '\t', '\n', '\r', ',':
+				e.scan++
+			case '"':
+				e.scan++
+				e.state = extractInBeat
+			default:
+				// 数组已结束或结构异常，停止流式提取。
 				e.done = true
 				return out.String()
 			}
-			e.scan++
-			e.state = extractInStory
-		case extractInStory:
+		case extractInBeat:
+			if e.scan >= len(e.buf) {
+				return out.String()
+			}
 			current := e.buf[e.scan]
 			switch current {
 			case '"':
-				e.done = true
 				e.scan++
-				return out.String()
+				e.state = extractSeekItem
 			case '\\':
 				if e.scan+1 >= len(e.buf) {
 					return out.String()
@@ -147,7 +160,6 @@ func (e *StoryDeltaExtractor) Feed(chunk string) string {
 						e.scan += 6
 						continue
 					}
-					// 代理对需要再读一个 \uXXXX。
 					if utf16.IsSurrogate(r) && e.scan+12 <= len(e.buf) &&
 						e.buf[e.scan+6] == '\\' && e.buf[e.scan+7] == 'u' {
 						if low, ok := decodeJSONUnicode(e.buf[e.scan+8 : e.scan+12]); ok {
@@ -179,9 +191,7 @@ func (e *StoryDeltaExtractor) Feed(chunk string) string {
 						size = 1
 					}
 				}
-				text := string(e.buf[e.scan : e.scan+size])
-				text = strings.NewReplacer("【", "", "】", "").Replace(text)
-				out.WriteString(text)
+				out.WriteString(string(e.buf[e.scan : e.scan+size]))
 				e.scan += size
 			}
 		}

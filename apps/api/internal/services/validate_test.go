@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -20,66 +21,73 @@ func TestCheckStoryValid(t *testing.T) {
 	if !check.Valid() {
 		t.Fatalf("合规输出应通过校验，实际问题: %v，字数 %d", check.Issues, check.Chars)
 	}
-	if check.Coverage != 1 {
-		t.Fatalf("覆盖率 = %v，期望 1", check.Coverage)
+	if check.Markers != len(testNumbers) {
+		t.Fatalf("占位符 = %d，期望 %d", check.Markers, len(testNumbers))
 	}
 }
 
-func TestCheckStoryRejectsMissingDigit(t *testing.T) {
+// 数字由服务端注入，因此“顺序”“漏写”“重复”不可能出现；这里锁住真正需要守的约束。
+func TestCheckStoryRejectsWrongPlaceholderCount(t *testing.T) {
 	payload := validPayload(t)
-	payload.Story = "我早上揣着【8】块钱出门买早饭，摊主看了我半天。"
-	check := CheckStory(payload, testNumbers, storyEndings[0])
-	if check.Valid() {
-		t.Fatal("缺数字且字数不足时应判定失败")
+	payload.Beats = payload.Beats[:len(payload.Beats)-1]
+	payload.Story = JoinBeats(payload.Beats)
+	if check := CheckStory(payload, testNumbers, storyEndings[0]); check.Valid() {
+		t.Fatal("占位符少一个时应判定失败")
 	}
-	if len(check.Missing) == 0 {
-		t.Fatal("应记录缺失数字")
-	}
-}
-
-func TestCheckStoryRejectsRepeatDigit(t *testing.T) {
-	payload := validPayload(t)
-	payload.Story = payload.Story + " 我又数了一遍【8】块钱。"
-	check := CheckStory(payload, testNumbers, storyEndings[0])
-	if check.Valid() {
-		t.Fatal("重复数字应判定失败")
+	if !strings.Contains(strings.Join(CheckStory(payload, testNumbers, storyEndings[0]).Issues, ";"), "beats") {
+		t.Fatal("问题描述应指出 beats 条数不符")
 	}
 }
 
-func TestCheckStoryRejectsExtraNumbers(t *testing.T) {
+func TestCheckStoryRejectsStrayDigits(t *testing.T) {
 	payload := validPayload(t)
 	payload.Story = payload.Story + " 旁边还有个 500 号窗口。"
 	check := CheckStory(payload, testNumbers, storyEndings[0])
 	if check.Valid() {
-		t.Fatal("【】之外出现数字应判定失败")
+		t.Fatal("正文出现阿拉伯数字时应判定失败")
 	}
 	if len(check.Extra) == 0 || check.Extra[0] != 500 {
-		t.Fatalf("额外数字 = %v，期望包含 500", check.Extra)
+		t.Fatalf("杂散数字 = %v，期望包含 500", check.Extra)
 	}
 }
 
 func TestCheckStoryRejectsWrongEnding(t *testing.T) {
 	payload := validPayload(t)
-	check := CheckStory(payload, testNumbers, "身份错位")
-	if check.Valid() {
+	if CheckStory(payload, testNumbers, "身份错位").Valid() {
 		t.Fatal("ending_type 与请求不一致时应判定失败")
-	}
-}
-
-func TestCheckStoryRejectsBindingMismatch(t *testing.T) {
-	payload := validPayload(t)
-	payload.DigitBindings = payload.DigitBindings[:len(payload.DigitBindings)-1]
-	check := CheckStory(payload, testNumbers, storyEndings[0])
-	if check.Valid() {
-		t.Fatal("digit_bindings 数量不足应判定失败")
 	}
 }
 
 func TestCheckStoryRejectsExplanation(t *testing.T) {
 	payload := validPayload(t)
 	payload.Story = payload.Story + "这一切都象征着运气。"
+	if CheckStory(payload, testNumbers, storyEndings[0]).Valid() {
+		t.Fatal("出现解释升华表达应判定失败")
+	}
+}
+
+func TestCheckStorySalvageableWhenOnlyTooLong(t *testing.T) {
+	payload := validPayload(t)
+	// 把最后一条 beat 拉长到略超上限：结构完好、只是字数越界，应允许降级采用。
+	base := RuneLen(TextWithoutPlaceholders(payload.Story))
+	pad := strings.Repeat("他又把喇叭挂在脖子上嘴里还念着条文", (555-base)/19+1)
+	payload.Beats[len(payload.Beats)-1] += pad
+	payload.Story = JoinBeats(payload.Beats)
+
 	check := CheckStory(payload, testNumbers, storyEndings[0])
 	if check.Valid() {
-		t.Fatal("出现解释升华表达应判定失败")
+		t.Fatalf("超长正文不应判定为完全合规，实际字数 %d", check.Chars)
+	}
+	if !check.Salvageable() {
+		t.Fatalf("结构完好、仅超长的正文应可降级采用，实际字数 %d", check.Chars)
+	}
+}
+
+func TestCheckStoryNotSalvageableWhenMarkerMissing(t *testing.T) {
+	payload := validPayload(t)
+	payload.Beats = []string{"我早上揣着※块钱出门买早饭，摊主看了我半天。"}
+	payload.Story = JoinBeats(payload.Beats)
+	if CheckStory(payload, testNumbers, storyEndings[0]).Salvageable() {
+		t.Fatal("占位符不足的正文不允许降级采用")
 	}
 }

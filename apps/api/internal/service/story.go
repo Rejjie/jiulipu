@@ -42,7 +42,7 @@ const (
 	generationStatusFailed  = "failed"
 	// maxGenerateRetries 正文校验失败后，同一请求内最多再向上游要几次。
 	maxGenerateRetries = 2
-	promptVersion      = "v5"
+	promptVersion      = "v8"
 	publicIDLength     = 22
 	base62Alphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	// generationLockTTL 生成锁 TTL，必须大于最大生成时长，进程崩溃后自动释放。
@@ -216,11 +216,13 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		sess.logGeneration(coverage, err, startedAt)
 	}()
 
-	// 模型输出 JSON，前端只看到从 story 字段增量提取出的正文。
+	// 模型输出 JSON，前端只看到从 story 字段增量提取出的正文；
+	// ※ 在流式过程中就按顺序替换成抽到的数字，用户不会看到占位符。
 	extractor := services.NewStoryDeltaExtractor()
+	injector := &markerInjector{numbers: sess.req.Numbers}
 	emit := func(chunk string) error {
 		if text := extractor.Feed(chunk); text != "" {
-			return onDelta(text)
+			return onDelta(injector.feed(text))
 		}
 		return nil
 	}
@@ -233,11 +235,14 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	payload, check := parseAndCheck(raw, sess.req.Numbers, sess.storyParams.Ending)
 	coverage = check.Coverage
 	sess.logCheckIssues(check, 0)
+	// 记录当前最优版本：重试以它为基础做最小修改，避免整篇重抽导致“打地鼠”。
+	best := storyCandidate{payload: payload, check: check}
+	candidates := []storyCandidate{best}
 	// 不合格时在同一请求内向上游非流式重试，最多 maxGenerateRetries 次。
-	// 重试时把具体缺陷回灌进 user 提示词，让模型针对性改写，而不是盲重试。
-	for attempt := 1; attempt <= maxGenerateRetries && !check.Valid(); attempt++ {
+	// 重试时把上一版正文与具体缺陷一起回灌，只要求改坏掉的那一处。
+	for attempt := 1; attempt <= maxGenerateRetries && !best.check.Valid(); attempt++ {
 		retryRequest := sess.generatorRequest
-		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, check)
+		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers))
 		retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
 		if retryErr != nil {
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
@@ -245,13 +250,50 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
 		coverage = check.Coverage
 		sess.logCheckIssues(check, attempt)
+		candidate := storyCandidate{payload: payload, check: check}
+		candidates = append(candidates, candidate)
+		if check.Penalty() < best.check.Penalty() {
+			best = candidate
+		}
 	}
-	if !check.Valid() {
-		sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
-		return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
+	if !best.check.Valid() {
+		// 结构类缺陷按“先删多余、再合并拍”的顺序确定性修复，尽可能不让用户看到失败。
+		for _, candidate := range candidates {
+			patched := candidate.payload
+			if fixed, ok := services.RepairExtraMarkers(patched.Story, len(sess.req.Numbers)); ok {
+				patched.Story = fixed
+				patched.Beats = []string{fixed}
+			} else if fixedBeats, ok := services.RepairExtraBeats(patched.Beats, len(sess.req.Numbers)); ok {
+				patched.Beats = fixedBeats
+				patched.Story = services.JoinBeats(fixedBeats)
+			} else {
+				continue
+			}
+			patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
+			if patchedCheck.Valid() || patchedCheck.Salvageable() {
+				slog.Warn("确定性修复正文结构", "generationId", sess.publicID, "chars", patchedCheck.Chars)
+				best = storyCandidate{payload: patched, check: patchedCheck}
+				break
+			}
+		}
 	}
+	if !best.check.Valid() {
+		// 两次重试都没达标时，宁可给一篇略超字数但数字完整的正文，也不要让用户看到失败。
+		if !best.check.Salvageable() {
+			sess.recordFailure(ctx, CodeContentInvalid, best.check.Coverage, startedAt)
+			return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
+		}
+		slog.Warn("降级采用接近合格的正文",
+			"generationId", sess.publicID,
+			"chars", best.check.Chars,
+			"sentences", best.check.Sentences,
+			"penalty", best.check.Penalty(),
+		)
+	}
+	payload, check = best.payload, best.check
+	coverage = check.Coverage
 
-	story := strings.TrimSpace(services.StripDigitMarkers(payload.Story))
+	story := services.InsertDigits(best.payload.Beats, sess.req.Numbers)
 	chars := services.RuneLen(story)
 	createdAt, err := sess.commit(ctx, story, chars, check.Coverage, startedAt)
 	if err != nil {
@@ -275,6 +317,8 @@ func parseAndCheck(raw string, numbers []int, ending string) (services.StoryPayl
 	if err != nil {
 		return payload, services.StoryCheck{Issues: []string{err.Error()}}
 	}
+	// 先归一化再校验：多写的占位符/多余的 beat 由代码收敛，避免白白重试一次。
+	payload = services.NormalizePayload(payload, len(numbers))
 	return payload, services.CheckStory(payload, numbers, ending)
 }
 
@@ -291,39 +335,86 @@ func (sess *StorySession) logCheckIssues(check services.StoryCheck, attempt int)
 	)
 }
 
-// correctiveUserPrompt 把上一版的具体缺陷回灌给模型，要求整篇重写，且输出必须仍是合法 JSON。
-// 长度缺陷单独换算成“增删几句”，因为模型对字数的估算极不稳定。
-func correctiveUserPrompt(base string, check services.StoryCheck) string {
+// storyCandidate 一次尝试的结果，用于在多次重试之间挑出最接近合格的一版。
+type storyCandidate struct {
+	payload services.StoryPayload
+	check   services.StoryCheck
+}
+
+func (c storyCandidate) text() string {
+	return strings.TrimSpace(c.payload.Story)
+}
+
+// markerInjector 把流式文本里的占位符按出现顺序换成抽到的数字。
+// 顺序由这里的游标决定，模型写错顺序也不可能发生。
+type markerInjector struct {
+	numbers []int
+	next    int
+}
+
+func (m *markerInjector) feed(text string) string {
+	if text == "" || !strings.Contains(text, services.PlaceholderMarker) {
+		return text
+	}
+	var b strings.Builder
+	for _, r := range text {
+		if string(r) == services.PlaceholderMarker {
+			if m.next < len(m.numbers) {
+				b.WriteString(strconv.Itoa(m.numbers[m.next]))
+			}
+			m.next++
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// correctiveUserPrompt 把上一版正文与具体缺陷一起回灌，要求只改坏掉的地方。
+// 整篇重写等于重新掷骰，已合格的约束会在下一版崩掉；长度缺陷换算成“删/补一个分句”，
+// 因为模型对字数的估算极不稳定，直接抛区间只会超长与过短来回震荡。
+func correctiveUserPrompt(base string, check services.StoryCheck, previous string, expected int) string {
 	var b strings.Builder
 	b.WriteString(base)
+	b.WriteString("\n\n【上一版正文】在它基础上做最小修改，除下面列出的问题外其余句子一字不动，不要整篇重写：\n")
+	b.WriteString(previous)
 	b.WriteString("\n\n【必须修正】上一版没有通过校验：")
-	if len(check.Missing) > 0 {
-		fmt.Fprintf(&b, "缺少数字 %s；", joinInts(check.Missing))
+	switch {
+	case check.BeatCount < expected:
+		fmt.Fprintf(&b, "beats 只有 %d 条：补到正好 %d 条，每条一句分句、各自带一个 ※，情节按顺序往后接；", check.BeatCount, expected)
+	case check.BeatCount > expected:
+		fmt.Fprintf(&b, "beats 有 %d 条：把过场的那几条并进相邻的 beat，凑到正好 %d 条；", check.BeatCount, expected)
+	}
+	if len(check.Extra) > 0 {
+		fmt.Fprintf(&b, "正文出现了阿拉伯数字 %s：全部改成 ※，正文里一个数字都不许有；", joinInts(check.Extra))
 	}
 	for _, issue := range check.Issues {
-		// 字数与句数单独换算成可执行指令，避免模型把“区间”当参考值。
-		if strings.HasPrefix(issue, "正文 ") && strings.Contains(issue, " 字，要求") {
+		// beats 数量、字数与句数都已换算成上面的可执行指令，这里不再重复抛区间。
+		if strings.Contains(issue, "beats 有") || strings.Contains(issue, "正文出现了阿拉伯数字") {
+			continue
+		}
+		if strings.HasPrefix(issue, "正文 ") && (strings.Contains(issue, " 字，要求") || strings.Contains(issue, " 句，要求")) {
 			continue
 		}
 		b.WriteString(issue)
 		b.WriteString("；")
 	}
-	if len(check.Extra) > 0 {
-		fmt.Fprintf(&b, "出现了输入串之外的数字 %s；", joinInts(check.Extra))
-	}
 	switch {
-	case check.Chars < services.StoryMinRunes:
-		fmt.Fprintf(&b, "正文只有 %d 字，太短：补到 200 字左右，给升级段加一到两个荒诞动作，不要加形容词；", check.Chars)
 	case check.Chars > services.StoryMaxRunes:
-		fmt.Fprintf(&b, "正文 %d 字，超了：压到 200 字以内，只留 5-6 句、每句 35 字内，删掉修饰和过场，10 个数字一个都不能少；", check.Chars)
+		// 模型不会数字数，只给“越界多少字”没用；直接点名删哪一句，可执行且不会删过头。
+		fmt.Fprintf(&b, "正文 %d 字，超了 %d 字：直接把倒数第二句整句删掉（它通常不含 ※）；若它含 ※，就删倒数第三句，其余句子一字不动；",
+			check.Chars, check.Chars-services.StoryMaxRunes)
+	case check.Chars < services.StoryMinRunes:
+		fmt.Fprintf(&b, "正文 %d 字，差 %d 字：在升级段补一个动作分句（约 20-30 字），不要加形容词；",
+			check.Chars, services.StoryMinRunes-check.Chars)
 	}
 	if check.Sentences > services.StoryMaxSentences {
-		fmt.Fprintf(&b, "上一版 %d 句太碎：合并成 5-6 句长句，用逗号串联；", check.Sentences)
+		fmt.Fprintf(&b, "上一版 %d 句太碎：把相邻短句用逗号合并成 5-6 句；", check.Sentences)
 	}
 	if check.Sentences < services.StoryMinSentences {
-		fmt.Fprintf(&b, "上一版只有 %d 句，被写成了一个超长句：拆成 5-6 句，句子之间用句号断开；", check.Sentences)
+		fmt.Fprintf(&b, "上一版只有 %d 句，被写成了一个超长句：在原来的句号处断成 5-6 句，不要改写内容；", check.Sentences)
 	}
-	b.WriteString("请整篇重写，保持合法 JSON，10 个数字必须按输入顺序用【】包裹且各一次。")
+	fmt.Fprintf(&b, "输出仍是合法 JSON，beats 必须正好 %d 条、每条一个 ※，其余内容只改上面提到的地方，正文不许出现任何数字。", expected)
 	return b.String()
 }
 

@@ -7,19 +7,19 @@ import (
 	"strings"
 )
 
-// mockSentences 每句恰好出现一个【】包裹的数字，按输入顺序拼成 180–260 字的故事，
-// 满足数字强制叙事引擎的 JSON 与校验要求。
+// mockSentences 每条 beat 恰好一个 ※ 占位符，拼起来是 180–300 字的故事，
+// 与真实引擎一致：数字由服务端注入，mock 只负责写 beats。
 var mockSentences = []string{
-	"我揣着【%d】块钱出门买早饭，摊主看了我半天。",
-	"他说这点钱只够买【%d】个塑料袋，还限今天用完。",
-	"我拎着袋子跑去【%d】号楼退货，门口正在排队。",
-	"队里冒出个【%d】岁的保安，非要检查我的袋子。",
-	"他说电梯今天只认【%d】层的卡，别的一概不认。",
-	"我只好爬到【%d】层，爬到一半鞋底先掉了。",
-	"修鞋的张口要【%d】块，说掉的是鞋不是人。",
-	"修完鞋我发现手里多了【%d】张传单，还是热的。",
-	"传单上写着【%d】号摊位招人，管凉包子。",
-	"我扛完货，老板塞给我【%d】个凉包子当工钱。",
+	"我揣着※块钱出门买早饭，摊主看了我半天。",
+	"他说这点钱只够买※个塑料袋，还限今天用完。",
+	"我拎着袋子跑去※号楼退货，门口正在排队。",
+	"队里冒出个※岁的保安，非要检查我的袋子。",
+	"他说电梯今天只认※层的卡，别的一概不认。",
+	"我只好爬到※层，爬到一半鞋底先掉了。",
+	"修鞋的张口要※块，说掉的是鞋不是人。",
+	"修完鞋我发现手里多了※张传单，还是热的。",
+	"传单上写着※号摊位招人，管凉包子。",
+	"我扛完货，老板塞给我※个凉包子当工钱。",
 }
 
 // mockDroppedSentence 模拟“漏掉数字”的失败场景：不含任何数字。
@@ -68,22 +68,20 @@ func (g *MockGenerator) Generate(_ context.Context, req StoryRequest) (string, e
 	return g.buildPayload(req), nil
 }
 
-// buildPayload 拼装符合引擎协议的 JSON 输出；dropDigits 时把中间一句替换成无数字句子。
+// buildPayload 拼装符合引擎协议的 JSON 输出；dropDigits 时把中间一句替换成无占位符句子。
 func (g *MockGenerator) buildPayload(req StoryRequest) string {
 	dropIndex := -1
 	if g.dropDigits && len(req.Numbers) > 0 {
 		dropIndex = len(req.Numbers) / 2
 	}
 
-	var story strings.Builder
-	bindings := make([]StoryBinding, 0, len(req.Numbers))
-	for index, number := range req.Numbers {
+	var beats []string
+	for index := range req.Numbers {
 		if index == dropIndex {
-			story.WriteString(mockDroppedSentence)
+			// 整条省略，模拟真实的“beats 少一条”失败场景。
 			continue
 		}
-		fmt.Fprintf(&story, mockSentences[index%len(mockSentences)], number)
-		bindings = append(bindings, StoryBinding{Digit: number, Action: "mock 动作"})
+		beats = append(beats, mockSentences[index%len(mockSentences)])
 	}
 
 	ending := strings.TrimSpace(req.EndingType)
@@ -91,16 +89,14 @@ func (g *MockGenerator) buildPayload(req StoryRequest) string {
 		ending = storyEndings[0]
 	}
 	payload := StoryPayload{
-		Digits:        req.Numbers,
-		Story:         story.String(),
-		DigitBindings: bindings,
-		EndingType:    ending,
-		MemeUsed:      []string{},
+		Beats:      beats,
+		EndingType: ending,
+		MemeUsed:   []string{},
 		SelfCheck: StorySelfCheck{
-			OrderOK:         true,
-			OnlyGivenDigits: true,
-			NoExplanation:   true,
-			EndingOK:        true,
+			Beats:         len(beats),
+			NoDigits:      true,
+			NoExplanation: true,
+			EndingOK:      true,
 		},
 	}
 	raw, err := json.Marshal(payload)
