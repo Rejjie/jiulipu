@@ -7,15 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 )
 
 // DeepSeek 默认接口地址与模型标识，可通过环境变量覆盖。
+// 模型名以官方文档为准：deepseek-flash / deepseek-v4-pro（legacy 的 deepseek-v4-flash 仍可用，但已退役）。
 const (
 	DefaultDeepSeekBaseURL = "https://api.deepseek.com"
-	DefaultDeepSeekModel   = "deepseek-chat"
+	DefaultDeepSeekModel   = "deepseek-flash"
 )
 
 // ErrDeltaWrite 向前端写增量文本失败，通常意味着客户端已断开。
@@ -89,7 +91,7 @@ func (g *DeepSeekGenerator) Stream(ctx context.Context, req StoryRequest, onDelt
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("DeepSeek 返回状态码 %d", resp.StatusCode)
+		return "", upstreamStatusError(resp)
 	}
 
 	var builder strings.Builder
@@ -155,7 +157,7 @@ func (g *DeepSeekGenerator) Generate(ctx context.Context, req StoryRequest) (str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("DeepSeek 返回状态码 %d", resp.StatusCode)
+		return "", upstreamStatusError(resp)
 	}
 
 	var result chatResponse
@@ -180,11 +182,18 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
+// chatThinking 控制思考模式。DeepSeek 默认 enabled，此时 temperature 不生效且会先输出思维链；
+// 故事生成关闭思考，保证温度生效并减少首字延迟。
+type chatThinking struct {
+	Type string `json:"type"`
+}
+
 type chatRequestBody struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Stream      bool          `json:"stream"`
 	Temperature float64       `json:"temperature"`
+	Thinking    chatThinking  `json:"thinking"`
 }
 
 func (g *DeepSeekGenerator) buildBody(req StoryRequest, stream bool) ([]byte, error) {
@@ -196,12 +205,23 @@ func (g *DeepSeekGenerator) buildBody(req StoryRequest, stream bool) ([]byte, er
 		},
 		Stream:      stream,
 		Temperature: req.Temperature,
+		Thinking:    chatThinking{Type: "disabled"},
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 DeepSeek 请求失败: %w", err)
 	}
 	return payload, nil
+}
+
+// upstreamStatusError 带出上游错误片段，便于定位模型名错误等问题；不包含请求头与 key。
+func upstreamStatusError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	snippet := strings.TrimSpace(string(body))
+	if snippet == "" {
+		return fmt.Errorf("DeepSeek 返回状态码 %d", resp.StatusCode)
+	}
+	return fmt.Errorf("DeepSeek 返回状态码 %d: %s", resp.StatusCode, snippet)
 }
 
 type chatChoice struct {

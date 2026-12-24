@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { cardFileName, copyText, saveCardAsPng } from '../lib/capture'
 import { shareURL } from '../lib/router'
+import { track } from '../lib/track'
 import type { ShareLink, StoryCardData } from '../types'
 import { createShare } from '../lib/api'
 import { ResultCard } from './ResultCard'
@@ -52,6 +53,7 @@ export function ResultSection({ data, deviceKey, onAgain, againDisabled = false 
     setSaveError(null)
     try {
       await saveCardAsPng(cardRef.current, cardFileName(data.level, data.storyId))
+      track('save_image')
     } catch {
       setSaveError('图片没导出来，再点一次试试')
     } finally {

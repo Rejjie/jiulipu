@@ -71,9 +71,6 @@ func TestCheckCoverageRejectsChineseNumeral(t *testing.T) {
 	if !slices.Equal(missing, []int{233}) {
 		t.Fatalf("缺失数字为 %v，期望 [233]", missing)
 	}
-	if !ContainsChineseNumeral(story) {
-		t.Fatal("中文数字必须被识别")
-	}
 }
 
 func TestCheckCoverageDedupesDenominator(t *testing.T) {
@@ -111,28 +108,6 @@ func TestFindExtraNumbers(t *testing.T) {
 
 	if got := FindExtraNumbers("233 号楼、7 号楼", digits12); len(got) != 0 {
 		t.Fatalf("合法正文不应有额外数字，实际 %v", got)
-	}
-}
-
-func TestContainsChineseNumeral(t *testing.T) {
-	cases := []struct {
-		name  string
-		story string
-		want  bool
-	}{
-		{name: "全阿拉伯数字", story: "233 号楼的 7 层", want: false},
-		{name: "中文数字", story: "二百三十三", want: true},
-		{name: "一起", story: "大家一起去", want: true},
-		{name: "两个", story: "两个箱子", want: true},
-		{name: "大写中文数字", story: "壹佰", want: true},
-		{name: "空正文", story: "", want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := ContainsChineseNumeral(tc.story); got != tc.want {
-				t.Fatalf("ContainsChineseNumeral(%q) = %v，期望 %v", tc.story, got, tc.want)
-			}
-		})
 	}
 }
 

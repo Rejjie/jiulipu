@@ -41,7 +41,7 @@ const (
 const (
 	generationStatusSuccess = "success"
 	generationStatusFailed  = "failed"
-	promptVersion           = "v1"
+	promptVersion           = "v3"
 	publicIDLength          = 22
 	base62Alphabet          = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
@@ -185,12 +185,12 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 	level := services.ComputeLevel(totalShakes, totalGenerations)
 	absurdValue := services.AbsurdValue(totalShakes, totalGenerations)
 
-	systemPrompt, err := services.BuildSystemPrompt(req.Tier, level)
+	systemPrompt, err := services.BuildSystemPrompt(req.Tier)
 	if err != nil {
 		session.Close()
 		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
 	}
-	userPrompt, err := services.BuildUserMessage(req.Numbers, req.Tier, level, absurdValue)
+	userPrompt, err := services.BuildUserMessage(req.Numbers, req.Tier)
 	if err != nil {
 		session.Close()
 		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
@@ -221,7 +221,7 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 		Level:        level,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   userPrompt,
-		Temperature:  services.StoryTemperature(level),
+		Temperature:  services.StoryTemperature,
 	}
 	return session, nil
 }
@@ -244,9 +244,13 @@ func (sess *StorySession) Close() {
 }
 
 // Run 流式生成并在结束后完成校验、重试、落库与结算。
-func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (StoryResult, error) {
+func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (result StoryResult, err error) {
 	defer sess.Close()
 	startedAt := sess.svc.now()
+	var coverage float64
+	defer func() {
+		sess.logGeneration(coverage, err, startedAt)
+	}()
 
 	story, streamErr := sess.svc.generator.Stream(ctx, sess.generatorRequest, onDelta)
 	if streamErr != nil {
@@ -254,6 +258,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	}
 
 	check := services.CheckStory(story, sess.req.Numbers, sess.req.Tier)
+	coverage = check.Coverage
 	if !check.Valid() {
 		// 同一预占内向上游非流式重试一次，不额外占用配额。
 		retried, retryErr := sess.svc.generator.Generate(ctx, sess.generatorRequest)
@@ -261,6 +266,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
 		}
 		check = services.CheckStory(retried, sess.req.Numbers, sess.req.Tier)
+		coverage = check.Coverage
 		if !check.Valid() {
 			sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
 			return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
@@ -288,6 +294,39 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		Story:       story,
 		Segments:    services.BuildSegments(story, sess.req.Numbers),
 	}, nil
+}
+
+// logGeneration 输出生成结果的结构化日志：只含 generationId/level/tier/耗时/coverage/status，
+// 失败额外带 errorCode；不记录故事正文、提示词与密钥。
+func (sess *StorySession) logGeneration(coverage float64, err error, startedAt time.Time) {
+	event := "generate_success"
+	status := generationStatusSuccess
+	if err != nil {
+		event = "generate_failed"
+		status = generationStatusFailed
+	}
+	attrs := []any{
+		"event", event,
+		"generationId", sess.publicID,
+		"level", sess.level,
+		"tier", sess.req.Tier,
+		"latencyMs", time.Since(startedAt).Milliseconds(),
+		"coverage", coverage,
+		"status", status,
+	}
+	if err != nil {
+		attrs = append(attrs, "errorCode", storyErrorCode(err))
+	}
+	slog.Info("生成结束", attrs...)
+}
+
+// storyErrorCode 提取业务错误码，非业务错误统一记为 INTERNAL_ERROR。
+func storyErrorCode(err error) string {
+	var storyErr *StoryError
+	if errors.As(err, &storyErr) {
+		return storyErr.Code
+	}
+	return CodeInternalError
 }
 
 func (sess *StorySession) streamFailure(ctx context.Context, err error, coverage float64, startedAt time.Time) error {
@@ -327,7 +366,7 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 		CreatedAt:        sess.svc.now(),
 	}
 	if err := sess.svc.db.WithContext(writeCtx).Create(&generation).Error; err != nil {
-		slog.Warn("写入失败生成记录失败", "deviceKey", sess.req.DeviceKey, "error", err)
+		slog.Warn("写入失败生成记录失败", "generationId", sess.publicID, "error", err)
 	}
 }
 
@@ -402,7 +441,7 @@ func (sess *StorySession) syncUsedCache(used int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := sess.svc.redis.Set(ctx, usedCacheKey(sess.req.DeviceKey, sess.date), used, usedCacheTTL).Err(); err != nil {
-		slog.Warn("刷新 quota 缓存失败", "deviceKey", sess.req.DeviceKey, "error", err)
+		slog.Warn("刷新 quota 缓存失败", "generationId", sess.publicID, "error", err)
 	}
 }
 
@@ -410,7 +449,7 @@ func (sess *StorySession) releaseReservation() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := releaseReservationScript.Run(ctx, sess.svc.redis, []string{reservationKey(sess.req.DeviceKey, sess.date)}).Err(); err != nil {
-		slog.Warn("释放配额预占失败", "deviceKey", sess.req.DeviceKey, "error", err)
+		slog.Warn("释放配额预占失败", "generationId", sess.publicID, "error", err)
 	}
 }
 
@@ -426,7 +465,7 @@ func (s *StoryService) acquireLock(ctx context.Context, deviceKey string) (func(
 				releaseCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				if delErr := s.redis.Del(releaseCtx, generationLockKey(deviceKey)).Err(); delErr != nil {
-					slog.Warn("释放生成锁失败", "deviceKey", deviceKey, "error", delErr)
+					slog.Warn("释放生成锁失败", "error", delErr)
 				}
 			}, nil
 		}
@@ -452,7 +491,7 @@ func (s *StoryService) reserveQuota(ctx context.Context, deviceKey, date string)
 	reserved, err := reserveQuotaScript.Run(ctx, s.redis, []string{reservationKey(deviceKey, date)},
 		used, s.limit, ttl.Milliseconds()).Int()
 	if err != nil {
-		slog.Warn("配额预占失败，降级为 MySQL 计数", "deviceKey", deviceKey, "error", err)
+		slog.Warn("配额预占失败，降级为 MySQL 计数", "error", err)
 		return 0, used, nil
 	}
 	if reserved < 0 {

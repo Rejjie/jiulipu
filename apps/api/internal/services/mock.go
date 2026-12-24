@@ -6,29 +6,29 @@ import (
 	"strings"
 )
 
-// mock 故事模板。所有模板刻意避开中文数字字符集（一二三…零两半），
-// 且除占位数字外不引入任何其他数值，保证覆盖率与硬约束校验可通过。
-var (
-	mockOpening = "深夜的街区忽然安静下来，风把云推得很低。"
+// mock 段落模板：每段都含“我”和占位数字，且刻意避开中文数字字符集（一二三…零两半），
+// 保证覆盖率、段数与第一人称结构校验可通过。
+var mockParagraphs = []string{
+	"我在楼下捡到 %d 号通知单，上面写着我的工位要搬到楼道。",
+	"我拿着通知单去 %d 号窗口盖章，对方让我先把表格折成纸飞机。",
+	"我把纸飞机放进 %d 号抽屉，抽屉里全是我昨天写废的检讨。",
+	"我打开 %d 号柜子找胶带，胶带却自己滚去给保安登记。",
+	"我追着胶带跑到 %d 号电梯，电梯说自己今天只走楼梯。",
+	"我只好爬楼到 %d 层，发现整层同事都在给打印机喂饼干。",
+	"我往打印机里塞了 %d 张纸，它吐出辞职信，签的是我的名字。",
+	"我拿着辞职信去 %d 号会议室，椅子正排队等我签字。",
+	"我签完字回到 %d 号工位，工位已经被改成自动售货机。",
+	"我拍了拍 %d 号售货机，它掉出胸牌，胸牌上写着我的名字。",
+	"我戴上胸牌去 %d 号前台报到，前台说我的岗位是给风签名。",
+	"我在 %d 号窗口给风签完名，风把我的排班表吹到楼顶。",
+	"我爬到楼顶捡排班表，表上多写着：负责给 %d 号云打卡。",
+	"我对着 %d 号云打卡成功，整栋楼的灯同时给我鼓掌。",
+}
 
-	mockClauses = []string{
-		"%d 号楼的灯在风里摇晃，管理员把登记簿合上又翻开。",
-		"%d 号窗台积着雨水，路过的影子停下来听广播。",
-		"%d 号信箱塞满纸条，纸条上只写着同样的门牌。",
-		"%d 号走廊的脚步声忽然停住，墙上的钟跟着晃了晃。",
-		"%d 号柜台后面传来叹气声，钥匙在抽屉里自己翻身。",
-		"%d 号门口的人群散了又聚，雨伞滴下的水排成小路。",
-		"%d 号楼道的感应灯忽明忽暗，风从拐角慢慢绕出来。",
-		"%d 号窗外的树叶贴住玻璃，像在等谁点头。",
-	}
+// mockDroppedParagraph 用于模拟“漏掉数字”的失败场景：不含任何数字，也不含第一人称。
+var mockDroppedParagraph = "走廊尽头的灯忽然亮起，管理员把登记簿合上又翻开。"
 
-	mockEnding = "天快亮时，所有声音都回到了原位，只有登记簿还摊在柜台上。"
-
-	// mockDroppedClause 用于模拟“漏掉数字”的失败场景，本身不含任何数字。
-	mockDroppedClause = "走廊尽头的灯忽然亮起，管理员把登记簿合上又翻开。"
-)
-
-// MockGenerator 未配置 DEEPSEEK_API_KEY 时的本地生成器，不依赖外部网络。
+// MockGenerator 未配置 DeepSeek key 时的本地生成器，不依赖外部网络。
 type MockGenerator struct {
 	dropDigits bool
 }
@@ -71,19 +71,20 @@ func (g *MockGenerator) Generate(_ context.Context, req StoryRequest) (string, e
 	return g.buildStory(req.Numbers), nil
 }
 
+// buildStory 按数字顺序逐段生成，段间空一行；dropDigits 时把中间一段替换成无数字段落。
 func (g *MockGenerator) buildStory(numbers []int) string {
-	var builder strings.Builder
-	builder.WriteString(mockOpening)
-	dropped := false
-	for _, number := range numbers {
-		if g.dropDigits && !dropped {
-			dropped = true
-			builder.WriteString(mockDroppedClause)
+	dropIndex := -1
+	if g.dropDigits && len(numbers) > 0 {
+		dropIndex = len(numbers) / 2
+	}
+
+	paragraphs := make([]string, 0, len(numbers))
+	for index, number := range numbers {
+		if index == dropIndex {
+			paragraphs = append(paragraphs, mockDroppedParagraph)
 			continue
 		}
-		template := mockClauses[number%len(mockClauses)]
-		fmt.Fprintf(&builder, template, number)
+		paragraphs = append(paragraphs, fmt.Sprintf(mockParagraphs[index%len(mockParagraphs)], number))
 	}
-	builder.WriteString(mockEnding)
-	return builder.String()
+	return strings.Join(paragraphs, "\n\n")
 }

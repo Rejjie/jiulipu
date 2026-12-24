@@ -13,7 +13,7 @@ const LOADING_COPY = '正在把 991 次电影塞进 128 岁的人生……'
 
 function SegmentBody({ segments }: { segments: Segment[] }) {
   return (
-    <p className="text-[15px] leading-8 text-paper/90 sm:text-base sm:leading-9">
+    <p className="whitespace-pre-wrap text-[15px] leading-8 text-paper/90 sm:text-base sm:leading-9">
       {segments.map((segment, index) =>
         segment.type === 'num' ? (
           <span key={index} className="mx-0.5 rounded bg-acid/15 px-1 font-semibold text-acid">

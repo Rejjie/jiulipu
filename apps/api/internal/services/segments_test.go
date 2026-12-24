@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -34,8 +35,11 @@ func TestBuildSegmentsSplitsTextAndNumbers(t *testing.T) {
 	}
 }
 
-func TestBuildSegmentsCoversWholeFewShotStory(t *testing.T) {
-	_, story := parseFewShot(t, FewShotC)
+func TestBuildSegmentsCoversMockStory(t *testing.T) {
+	story, err := NewMockGenerator(false).Generate(context.Background(), StoryRequest{Numbers: digits32, Tier: 3})
+	if err != nil {
+		t.Fatalf("构造 mock 故事失败: %v", err)
+	}
 	segments := BuildSegments(story, digits32)
 
 	var joined strings.Builder
@@ -48,7 +52,7 @@ func TestBuildSegmentsCoversWholeFewShotStory(t *testing.T) {
 	}
 
 	if joined.String() != story {
-		t.Fatal("few-shot C 片段拼接后与原文不一致")
+		t.Fatal("mock 故事片段拼接后与原文不一致")
 	}
 	if numberCount != len(digits32) {
 		t.Fatalf("高亮数字个数为 %d，期望 %d", numberCount, len(digits32))

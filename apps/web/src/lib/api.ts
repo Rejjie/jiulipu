@@ -12,7 +12,7 @@ import type {
 
 const DEFAULT_API_BASE = 'http://localhost:3001'
 
-const apiBase = (import.meta.env.VITE_API_BASE ?? DEFAULT_API_BASE).replace(/\/+$/, '')
+export const apiBase = (import.meta.env.VITE_API_BASE ?? DEFAULT_API_BASE).replace(/\/+$/, '')
 
 /** 携带 HTTP 状态码与契约错误码的请求异常，供界面映射中文提示。 */
 export class ApiError extends Error {

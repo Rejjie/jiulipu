@@ -86,20 +86,9 @@ func TestLevelName(t *testing.T) {
 	}
 }
 
-func TestLevelMinAbsurdValue(t *testing.T) {
-	cases := map[int]int{LevelOne: 0, LevelTwo: 30, LevelThree: 80}
-	for level, want := range cases {
-		if got := LevelMinAbsurdValue(level); got != want {
-			t.Fatalf("LevelMinAbsurdValue(%d) = %d，期望 %d", level, got, want)
-		}
-	}
-}
-
-func TestStoryTemperature(t *testing.T) {
-	cases := map[int]float64{LevelOne: 1.3, LevelTwo: 1.5, LevelThree: 1.7}
-	for level, want := range cases {
-		if got := StoryTemperature(level); got != want {
-			t.Fatalf("StoryTemperature(%d) = %v，期望 %v", level, got, want)
-		}
+func TestStoryTemperatureIsFixed(t *testing.T) {
+	// 等级不再影响提示词与温度，统一使用固定温度提高格式遵循率。
+	if StoryTemperature != 1.0 {
+		t.Fatalf("StoryTemperature = %v，期望 1.0", StoryTemperature)
 	}
 }

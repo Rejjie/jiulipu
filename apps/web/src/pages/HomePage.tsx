@@ -8,6 +8,7 @@ import { TierPicker } from '../components/TierPicker'
 import { ApiError, fetchQuota, streamStory } from '../lib/api'
 import { getDeviceKey } from '../lib/deviceKey'
 import { generateDigits, TIER_SIZE } from '../lib/digits'
+import { track } from '../lib/track'
 import type { MetaEvent, Phase, QuotaData, Segment, StoryCardData, Tier } from '../types'
 
 const LOADING_BUTTON_COPY = '正在离谱…'
@@ -15,6 +16,9 @@ const LOADING_BUTTON_COPY = '正在离谱…'
 /** 错误码/状态码到用户文案的映射，按任务卡口径，不透传后端 message。 */
 function toFriendlyError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'RATE_LIMITED') {
+      return '请求太频繁，歇一会儿再试'
+    }
     if (error.status === 429 || error.code === 'QUOTA_EXCEEDED') {
       return '今天离谱够了，明天再来'
     }
@@ -154,6 +158,7 @@ export function HomePage() {
     setDigits(generateDigits(tier))
     setRollToken((token) => token + 1)
     setShakes((count) => count + 1)
+    track('shake', tier)
     setPhase('rolling')
     setStory('')
     setSegments(null)
@@ -203,6 +208,7 @@ export function HomePage() {
     setDigits(generateDigits(tier))
     setRollToken((token) => token + 1)
     setShakes((count) => count + 1)
+    track('shake', tier)
     setStory('')
     setSegments(null)
     setMeta(null)

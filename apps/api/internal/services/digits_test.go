@@ -48,6 +48,7 @@ func TestValidateNumbers(t *testing.T) {
 		wantErr error
 	}{
 		{name: "一档合法", numbers: digits12, tier: 1},
+		{name: "边界值 0 与 999 合法", numbers: []int{0, 999, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, tier: 1},
 		{name: "二档合法", numbers: digits20, tier: 2},
 		{name: "三档合法", numbers: digits32, tier: 3},
 		{name: "一档少一个", numbers: digits12[:11], tier: 1, wantErr: ErrDigitsCount},

@@ -1,0 +1,12 @@
+# 镜像只需要 apps/api，其余内容不进构建上下文。
+.git
+.gitignore
+node_modules
+**/node_modules
+apps/web
+docs
+.screenshots
+*.md
+.env
+.env.*
+!.env.example

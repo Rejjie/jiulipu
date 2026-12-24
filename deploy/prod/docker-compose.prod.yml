@@ -1,0 +1,35 @@
+# ============================================================
+# 就离谱 Docker Compose - 生产模式（自有 VPS + 域名）
+# ============================================================
+# 架构：宿主机 Nginx（SSL 终结 + 静态站点）→ 127.0.0.1:3001 → API 容器
+# 容器内通过 host.docker.internal 访问宿主机 MySQL / Redis
+#
+# 使用方式（推荐统一走 ops.sh）：
+#   ./ops.sh prod
+#   ./ops.sh status
+#   ./ops.sh logs api
+# ============================================================
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: jiulipu-api:latest
+    container_name: jiulipu-api
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - GIN_MODE=release
+    # 容器内 127.0.0.1 指向容器自身，必须用 host.docker.internal 访问宿主机服务
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # 只绑定回环地址，由宿主机 Nginx 反向代理对外
+    ports:
+      - "127.0.0.1:3001:3001"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

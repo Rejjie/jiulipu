@@ -11,17 +11,21 @@ import (
 )
 
 func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
-	var gotPath, gotAuth, gotStream string
+	var gotPath, gotAuth, gotStream, gotThinking string
 	var gotModel string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
 		var body struct {
-			Model  string `json:"model"`
-			Stream bool   `json:"stream"`
+			Model    string `json:"model"`
+			Stream   bool   `json:"stream"`
+			Thinking struct {
+				Type string `json:"type"`
+			} `json:"thinking"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		gotModel = body.Model
+		gotThinking = body.Thinking.Type
 		gotStream = "false"
 		if body.Stream {
 			gotStream = "true"
@@ -74,6 +78,16 @@ func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
 	if gotStream != "true" {
 		t.Fatalf("stream = %q，期望 true", gotStream)
 	}
+	if gotThinking != "disabled" {
+		t.Fatalf("thinking.type = %q，期望 disabled（DeepSeek 默认为 enabled）", gotThinking)
+	}
+}
+
+func TestDeepSeekDefaultModelMatchesDocs(t *testing.T) {
+	// 官方文档当前模型名为 deepseek-flash / deepseek-v4-pro。
+	if DefaultDeepSeekModel != "deepseek-flash" {
+		t.Fatalf("DefaultDeepSeekModel = %q，期望 deepseek-flash", DefaultDeepSeekModel)
+	}
 }
 
 func TestDeepSeekGenerateReadsMessageContent(t *testing.T) {
@@ -101,12 +115,17 @@ func TestDeepSeekGenerateReadsMessageContent(t *testing.T) {
 
 func TestDeepSeekStreamReturnsErrorOnNon200(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"Model Not Exist"}}`)
 	}))
 	defer server.Close()
 
 	generator := NewDeepSeekGenerator("unit-test-key", server.URL, "")
-	if _, err := generator.Stream(context.Background(), StoryRequest{}, nil); err == nil {
-		t.Fatal("上游返回 429 时应返回错误")
+	_, err := generator.Stream(context.Background(), StoryRequest{}, nil)
+	if err == nil {
+		t.Fatal("上游返回 400 时应返回错误")
+	}
+	if !strings.Contains(err.Error(), "Model Not Exist") {
+		t.Fatalf("错误信息应带出上游片段，实际: %v", err)
 	}
 }

@@ -14,30 +14,34 @@ const (
 	DefaultPort = 3001
 	// DefaultDailyLimit 每设备每日免费次数默认值。
 	DefaultDailyLimit = 5
+	// DefaultRateLimitPerMinute 每分钟每 IP / 每设备请求上限默认值。
+	DefaultRateLimitPerMinute = 60
 	// DefaultCORSOrigin CORS_ORIGIN 未配置时的本地开发来源，不启用通配 *。
 	DefaultCORSOrigin = "http://localhost:5173"
 )
 
 // Config 服务运行期配置。
 type Config struct {
-	Port            int
-	MySQLDSN        string
-	RedisURL        string
-	DailyLimit      int
-	CORSOrigins     []string
-	AutoMigrate     bool
-	HasDeepSeekKey  bool
-	DeepSeekAPIKey  string
-	DeepSeekBaseURL string
-	DeepSeekModel   string
-	MockDropDigits  bool
+	Port               int
+	MySQLDSN           string
+	RedisURL           string
+	DailyLimit         int
+	RateLimitPerMinute int
+	CORSOrigins        []string
+	AutoMigrate        bool
+	HasDeepSeekKey     bool
+	DeepSeekAPIKey     string
+	DeepSeekBaseURL    string
+	DeepSeekModel      string
+	MockDropDigits     bool
 }
 
 // Load 读取环境变量并校验；MYSQL_DSN 为唯一必填项，缺失时服务不启动。
 func Load() (Config, error) {
 	cfg := Config{
-		Port:       DefaultPort,
-		DailyLimit: DefaultDailyLimit,
+		Port:               DefaultPort,
+		DailyLimit:         DefaultDailyLimit,
+		RateLimitPerMinute: DefaultRateLimitPerMinute,
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("PORT")); raw != "" {
@@ -61,6 +65,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("DAILY_LIMIT 配置非法：%q", raw)
 		}
 		cfg.DailyLimit = limit
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("RATE_LIMIT_PER_MINUTE")); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("RATE_LIMIT_PER_MINUTE 配置非法：%q", raw)
+		}
+		cfg.RateLimitPerMinute = limit
 	}
 
 	cfg.CORSOrigins = parseOrigins(os.Getenv("CORS_ORIGIN"))

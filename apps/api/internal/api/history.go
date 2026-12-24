@@ -32,13 +32,13 @@ func HistoryHandler(history *service.HistoryService) gin.HandlerFunc {
 			}
 			slog.Error("查询历史记录失败",
 				"requestId", c.GetString("requestId"),
-				"deviceKey", deviceKey,
 				"error", err,
 			)
 			respondError(c, http.StatusInternalServerError, CodeInternalError, MessageInternalError)
 			return
 		}
 
+		slog.Info("埋点", "event", eventHistoryView, "requestId", c.GetString("requestId"), "itemCount", len(page.Items))
 		respondOK(c, page)
 	}
 }

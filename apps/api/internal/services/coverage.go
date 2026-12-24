@@ -9,9 +9,6 @@ import (
 // numberTokenPattern 提取正文中的阿拉伯数字 token：连续 0-9，整串等值比对，见 docs/PROMPT_SPEC.md 7.1。
 var numberTokenPattern = regexp.MustCompile(`[0-9]+`)
 
-// chineseNumeralChars 中文数字检测字符集，见 docs/PROMPT_SPEC.md 7.1。
-const chineseNumeralChars = "一二三四五六七八九十百千万零两半壹贰叁肆伍陆柒捌玖拾佰仟"
-
 // numberTokens 返回正文中的全部数字 token，按出现顺序。
 func numberTokens(story string) []string {
 	return numberTokenPattern.FindAllString(story, -1)
@@ -95,11 +92,6 @@ func FindExtraNumbers(story string, numbers []int) []int {
 		extra = append(extra, value)
 	}
 	return extra
-}
-
-// ContainsChineseNumeral 判断正文是否出现中文数字。
-func ContainsChineseNumeral(story string) bool {
-	return strings.ContainsAny(story, chineseNumeralChars)
 }
 
 // metaNarrativeKeywords 元叙事/自指关键词，见 docs/PROMPT_SPEC.md 7.1，可增不可减。

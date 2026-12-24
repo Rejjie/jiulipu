@@ -30,7 +30,6 @@ func QuotaHandler(quota *service.QuotaService) gin.HandlerFunc {
 		if err != nil {
 			slog.Error("查询配额失败",
 				"requestId", c.GetString("requestId"),
-				"deviceKey", deviceKey,
 				"error", err,
 			)
 			respondError(c, http.StatusInternalServerError, CodeInternalError, MessageInternalError)

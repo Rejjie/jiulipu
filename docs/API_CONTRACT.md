@@ -53,6 +53,13 @@ Base URL：`http://localhost:3001`（本地）；所有业务接口前缀 `/api`
 - 计数日按 `Asia/Shanghai` 自然日划分
 - 历史列表使用游标分页：`cursor` 为上一页返回的不透明字符串，空表示第一页；`limit` 默认 20，最大 50
 
+### 0.5 限流
+
+- 所有 `/api` 接口按「IP + 设备」双维度固定窗口限流，窗口 60 秒，阈值取 `RATE_LIMIT_PER_MINUTE`（默认 60）
+- 任一维度超限返回 `429 RATE_LIMITED`，响应头带 `Retry-After: 60`
+- `/health` 不参与限流
+- Redis 不可用时限流放行，不阻塞业务
+
 ---
 
 ## 1. GET /health
@@ -191,6 +198,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `done` | `segments` | 正文按数字切分后的片段数组，`type` 为 `text` / `num` |
 | `error` | `code` | 错误码，见第 7 节 |
 | `error` | `quotaRefunded` | 是否已释放预占（恒为 true） |
+
+- 正文格式：段数等于数字个数，每段包含对应数字与第一人称“我”，段间空行；后端强校验，任一条不满足按 `CONTENT_INVALID` 处理。
 
 **客户端断开**：后端检测到连接断开须主动取消上游请求并释放预占，不写成功记录。
 
@@ -380,6 +389,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `INVALID_TIER` | 400 | 档位不是 1/2/3 | 否 |
 | `DIGITS_INVALID` | 400 | 数字数量/范围/类型不合法 | 否 |
 | `QUOTA_EXCEEDED` | 429 | 今日免费次数已用完 | 否 |
+| `RATE_LIMITED` | 429 | 请求过于频繁（IP/设备维度） | 否 |
 | `GENERATION_IN_PROGRESS` | 409 | 该设备已有生成中的请求 | 否 |
 | `STORY_NOT_FOUND` | 404 | 故事不存在 | 否 |
 | `STORY_FORBIDDEN` | 403 | 故事不属于当前设备 | 否 |
@@ -401,3 +411,31 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 - 客户端仅在收到 `error` 或网络中断时展示「重试」，重试使用同一 `digits` 与 `tier`
 - 服务端对 `X-Request-Id`（若前端提供）仅做日志串联，不做请求去重
 - 生成锁 TTL 必须大于最大生成时长，超时自动释放，避免设备被永久锁死
+
+---
+
+## 9. 埋点上报
+
+### 9.1 POST /api/events
+
+记录前端埋点，只写日志、不落库、不消耗配额。无需 `X-Device-Id`（`sendBeacon` 不便携带自定义头），按 IP 限流。
+
+**请求体**
+
+```json
+{ "event": "shake", "tier": 1 }
+```
+
+| 字段 | 类型 | 必填 | 校验 |
+| --- | --- | --- | --- |
+| `event` | string | 是 | 仅允许 `shake`、`save_image` |
+| `tier` | int | 否 | 1/2/3 |
+
+**响应 200**
+
+```json
+{ "code": "OK", "message": "ok", "data": {} }
+```
+
+- 事件名不在白名单、`tier` 越界或请求体非法 → `400 INVALID_REQUEST`
+- 以下事件由后端自行记录，前端不要重复上报：`generate_success`、`generate_failed`、`history_view`

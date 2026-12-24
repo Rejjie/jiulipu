@@ -55,29 +55,5 @@ func LevelName(level int) string {
 	}
 }
 
-// StoryTemperature 按等级返回生成温度，见 docs/PROMPT_SPEC.md 第 1 节。
-func StoryTemperature(level int) float64 {
-	switch level {
-	case LevelTwo:
-		return 1.5
-	case LevelThree:
-		return 1.7
-	default:
-		return 1.3
-	}
-}
-
-// LevelMinAbsurdValue 返回等级的离谱值下界（0/30/80）。
-// 仅用于 BuildPrompt 的占位输出，真实请求必须走 BuildUserMessage 传入后端算出的离谱值。
-func LevelMinAbsurdValue(level int) int {
-	switch level {
-	case LevelOne:
-		return 0
-	case LevelTwo:
-		return MaxAbsurdValueLevelOne + 1
-	case LevelThree:
-		return MaxAbsurdValueLevelTwo + 1
-	default:
-		return 0
-	}
-}
+// StoryTemperature 生成温度：等级不再影响提示词与温度，统一使用固定值以提高格式遵循率。
+const StoryTemperature = 1.0

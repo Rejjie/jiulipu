@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
 	// 未显式指定 GIN_MODE 时默认 release，避免输出 debug 路由表；本地调试可 export GIN_MODE=debug。
@@ -80,6 +80,7 @@ func main() {
 			Redis:          redisClient,
 			HasDeepSeekKey: cfg.HasDeepSeekKey,
 		},
+		RateLimit: api.NewRateLimiter(redisClient, cfg.RateLimitPerMinute),
 	})
 
 	server := &http.Server{
