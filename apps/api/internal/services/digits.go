@@ -10,10 +10,10 @@ import (
 // DigitsPerStory 每篇故事固定的数字个数，见 docs/PROMPT_SPEC.md。
 const DigitsPerStory = 10
 
-// 数字取值范围。
+// 数字取值范围，与 docs/数字串生成故事.md 的 Agent 调度指令保持一致。
 const (
-	MinDigitValue = 0
-	MaxDigitValue = 999
+	MinDigitValue = 1
+	MaxDigitValue = 120
 )
 
 var (
@@ -21,11 +21,11 @@ var (
 	ErrDigitsCount = errors.New("数字数量必须是 10 个")
 	// ErrDigitsDuplicate 数字串存在重复项。
 	ErrDigitsDuplicate = errors.New("数字不能重复")
-	// ErrDigitRange 数字超出 0–999。
-	ErrDigitRange = errors.New("数字必须是 0 到 999 的整数")
+	// ErrDigitRange 数字超出 1–120。
+	ErrDigitRange = errors.New("数字必须是 1 到 120 的整数")
 )
 
-// ValidateNumbers 校验数字串：必须 10 个、取值 0–999 且互不重复。
+// ValidateNumbers 校验数字串：必须 10 个、取值 1–120 且互不重复。
 func ValidateNumbers(numbers []int) error {
 	if len(numbers) != DigitsPerStory {
 		return fmt.Errorf("%w，实际 %d 个", ErrDigitsCount, len(numbers))

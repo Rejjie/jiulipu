@@ -10,25 +10,15 @@ export interface Segment {
   text: string
 }
 
-export interface QuotaData {
-  date: string
-  limit: number
-  used: number
-  remaining: number
-  reserved: number
-}
-
 export interface MetaEvent {
   storyId: string
   digitCount: number
-  remaining: number
 }
 
 export interface DoneEvent {
   storyId: string
   coverage: number
   chars: number
-  remaining: number
   createdAt: string
   story: string
   segments: Segment[]
@@ -37,7 +27,6 @@ export interface DoneEvent {
 export interface StoryErrorEvent {
   code: string
   message: string
-  quotaRefunded: boolean
 }
 
 /** 历史列表单条，字段与 GET /api/history 的 items[] 一致。 */

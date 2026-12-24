@@ -1,68 +1,85 @@
 package services
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 )
 
-// sentenceOf 生成一句只含一个数字、无额外数字的短句。
-func sentenceOf(number int) string {
-	return fmt.Sprintf("我拿着%d号单据站在楼道里。", number)
-}
-
-// storyWithNumbers 按顺序各写一句，再补足 200 字以上的无数字结尾。
-func storyWithNumbers(numbers []int) string {
-	var b strings.Builder
-	for _, number := range numbers {
-		b.WriteString(sentenceOf(number))
+// validPayload 用 mock 生成器产出一份完全合规的输出，作为校验用例的基线。
+func validPayload(t *testing.T) StoryPayload {
+	t.Helper()
+	raw := NewMockGenerator(false).buildPayload(StoryRequest{Numbers: testNumbers, EndingType: storyEndings[0]})
+	payload, err := ParseStoryPayload(raw)
+	if err != nil {
+		t.Fatalf("解析 mock payload 失败: %v", err)
 	}
-	b.WriteString(strings.Repeat("他站在窗边看着雨点落在栏杆上，谁也没说话。", 6))
-	return b.String()
+	return payload
 }
 
 func TestCheckStoryValid(t *testing.T) {
-	check := CheckStory(storyWithNumbers(testNumbers), testNumbers)
+	check := CheckStory(validPayload(t), testNumbers, storyEndings[0])
 	if !check.Valid() {
-		t.Fatalf("合法故事被判失败：%+v", check)
+		t.Fatalf("合规输出应通过校验，实际问题: %v，字数 %d", check.Issues, check.Chars)
+	}
+	if check.Coverage != 1 {
+		t.Fatalf("覆盖率 = %v，期望 1", check.Coverage)
 	}
 }
 
-func TestCheckStoryTooShort(t *testing.T) {
-	var b strings.Builder
-	for _, number := range testNumbers {
-		b.WriteString(fmt.Sprintf("%d ", number))
+func TestCheckStoryRejectsMissingDigit(t *testing.T) {
+	payload := validPayload(t)
+	payload.Story = "我早上揣着【8】块钱出门买早饭，摊主看了我半天。"
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if check.Valid() {
+		t.Fatal("缺数字且字数不足时应判定失败")
 	}
-	if CheckStory(b.String(), testNumbers).Valid() {
-		t.Fatal("少于 200 字应判失败")
+	if len(check.Missing) == 0 {
+		t.Fatal("应记录缺失数字")
 	}
 }
 
-func TestCheckStoryRejectsRepeat(t *testing.T) {
-	story := storyWithNumbers(testNumbers) + sentenceOf(testNumbers[0])
-	if CheckStory(story, testNumbers).Valid() {
-		t.Fatal("重复数字应判失败")
+func TestCheckStoryRejectsRepeatDigit(t *testing.T) {
+	payload := validPayload(t)
+	payload.Story = payload.Story + " 我又数了一遍【8】块钱。"
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if check.Valid() {
+		t.Fatal("重复数字应判定失败")
 	}
 }
 
 func TestCheckStoryRejectsExtraNumbers(t *testing.T) {
-	story := storyWithNumbers(testNumbers) + "楼下的牌子写着 1234。"
-	if CheckStory(story, testNumbers).Valid() {
-		t.Fatal("数字串外数值应判失败")
+	payload := validPayload(t)
+	payload.Story = payload.Story + " 旁边还有个 500 号窗口。"
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if check.Valid() {
+		t.Fatal("【】之外出现数字应判定失败")
+	}
+	if len(check.Extra) == 0 || check.Extra[0] != 500 {
+		t.Fatalf("额外数字 = %v，期望包含 500", check.Extra)
 	}
 }
 
-func TestCheckStoryRejectsMetaNarrative(t *testing.T) {
-	story := storyWithNumbers(testNumbers) + "这是一个故事。"
-	if CheckStory(story, testNumbers).Valid() {
-		t.Fatal("元叙事应判失败")
+func TestCheckStoryRejectsWrongEnding(t *testing.T) {
+	payload := validPayload(t)
+	check := CheckStory(payload, testNumbers, "身份错位")
+	if check.Valid() {
+		t.Fatal("ending_type 与请求不一致时应判定失败")
 	}
 }
 
-func TestCheckStoryAllowsAdjacentMerge(t *testing.T) {
-	numbers := []int{9, 8, 1, 2, 3, 4, 5, 6, 7, 0}
-	story := "我98年出生。" + storyWithNumbers(numbers[2:])
-	if check := CheckStory(story, numbers); !check.Valid() {
-		t.Fatalf("相邻合并写法应通过：%+v", check)
+func TestCheckStoryRejectsBindingMismatch(t *testing.T) {
+	payload := validPayload(t)
+	payload.DigitBindings = payload.DigitBindings[:len(payload.DigitBindings)-1]
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if check.Valid() {
+		t.Fatal("digit_bindings 数量不足应判定失败")
+	}
+}
+
+func TestCheckStoryRejectsExplanation(t *testing.T) {
+	payload := validPayload(t)
+	payload.Story = payload.Story + "这一切都象征着运气。"
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if check.Valid() {
+		t.Fatal("出现解释升华表达应判定失败")
 	}
 }

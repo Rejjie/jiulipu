@@ -18,6 +18,10 @@ type Generation struct {
 	ErrorCode        *string   `gorm:"column:error_code;type:varchar(32)" json:"errorCode"`
 	PromptVersion    string    `gorm:"column:prompt_version;type:varchar(16);not null;default:v1" json:"promptVersion"`
 	Model            string    `gorm:"column:model;type:varchar(64);not null;default:''" json:"model"`
+	Seed             string    `gorm:"column:seed;type:varchar(32);not null;default:''" json:"seed"`
+	Twist            string    `gorm:"column:twist;type:varchar(16);not null;default:''" json:"twist"`
+	EndingType       string    `gorm:"column:ending_type;type:varchar(16);not null;default:''" json:"endingType"`
+	MemeDensity      string    `gorm:"column:meme_density;type:varchar(8);not null;default:''" json:"memeDensity"`
 	LatencyMs        uint32    `gorm:"column:latency_ms;type:int unsigned;not null;default:0" json:"latencyMs"`
 	CreatedAt        time.Time `gorm:"column:created_at;type:datetime(3);not null;autoCreateTime;index:idx_generations_device_created,priority:2;index:idx_generations_device_status_created,priority:3" json:"createdAt"`
 }

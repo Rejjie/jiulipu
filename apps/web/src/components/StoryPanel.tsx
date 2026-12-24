@@ -8,7 +8,7 @@ interface StoryPanelProps {
   onRetry: () => void
 }
 
-const LOADING_COPY = '正在把数字熬成酒后胡话……'
+const LOADING_COPY = '正在离谱中...'
 
 function SegmentBody({ segments }: { segments: Segment[] }) {
   return (

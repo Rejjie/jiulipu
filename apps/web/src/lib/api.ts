@@ -2,7 +2,6 @@ import type {
   DoneEvent,
   HistoryPage,
   MetaEvent,
-  QuotaData,
   ShareData,
   ShareLink,
   StoryDetail,
@@ -48,15 +47,6 @@ async function readEnvelope<T>(response: Response): Promise<T> {
     )
   }
   return body.data
-}
-
-/** GET /api/quota：当前设备今日剩余次数。 */
-export async function fetchQuota(deviceKey: string, signal?: AbortSignal): Promise<QuotaData> {
-  const response = await fetch(`${apiBase}/api/quota`, {
-    headers: { 'X-Device-Id': deviceKey },
-    signal,
-  })
-  return readEnvelope<QuotaData>(response)
 }
 
 export interface StreamStoryOptions {
@@ -113,7 +103,7 @@ export async function streamStory(options: StreamStoryOptions): Promise<DoneEven
   })
 
   if (!response.ok) {
-    // 建流前的失败（配额不足/参数非法/锁冲突）是普通 JSON 包装体
+    // 建流前的失败（参数非法/锁冲突）是普通 JSON 包装体
     await readEnvelope<unknown>(response)
     throw new ApiError(response.status, 'INTERNAL_ERROR', '服务开小差了，请稍后重试')
   }

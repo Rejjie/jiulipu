@@ -2,46 +2,64 @@ package services
 
 import (
 	"context"
-	"strings"
 	"testing"
 )
 
-func TestMockStoryPassesValidation(t *testing.T) {
-	generator := NewMockGenerator(false)
-	story, err := generator.Generate(context.Background(), StoryRequest{Numbers: testNumbers})
+func TestMockGeneratorProducesValidPayload(t *testing.T) {
+	raw, err := NewMockGenerator(false).Generate(context.Background(), StoryRequest{
+		Numbers:    testNumbers,
+		EndingType: storyEndings[0],
+	})
 	if err != nil {
-		t.Fatalf("mock 生成失败：%v", err)
+		t.Fatalf("mock Generate() 返回错误: %v", err)
 	}
-	if check := CheckStory(story, testNumbers); !check.Valid() {
-		t.Fatalf("mock 故事未通过校验：%+v\n%s", check, story)
+	payload, err := ParseStoryPayload(raw)
+	if err != nil {
+		t.Fatalf("mock 输出不是合法 JSON: %v", err)
 	}
-	if generator.Model() != "mock" {
-		t.Fatalf("mock 模型标识为 %q", generator.Model())
+	check := CheckStory(payload, testNumbers, storyEndings[0])
+	if !check.Valid() {
+		t.Fatalf("mock 输出应通过校验，实际问题: %v，字数 %d", check.Issues, check.Chars)
 	}
 }
 
-func TestMockStreamDeliversFullStory(t *testing.T) {
-	generator := NewMockGenerator(false)
-	var builder strings.Builder
-	story, err := generator.Stream(context.Background(), StoryRequest{Numbers: testNumbers}, func(text string) error {
-		builder.WriteString(text)
+func TestMockGeneratorDropDigitsFailsCheck(t *testing.T) {
+	raw, err := NewMockGenerator(true).Generate(context.Background(), StoryRequest{
+		Numbers:    testNumbers,
+		EndingType: storyEndings[0],
+	})
+	if err != nil {
+		t.Fatalf("mock Generate() 返回错误: %v", err)
+	}
+	payload, err := ParseStoryPayload(raw)
+	if err != nil {
+		t.Fatalf("mock 输出不是合法 JSON: %v", err)
+	}
+	if CheckStory(payload, testNumbers, storyEndings[0]).Valid() {
+		t.Fatal("dropDigits 模式不应通过校验")
+	}
+}
+
+func TestMockStreamEmitsJSON(t *testing.T) {
+	var deltas []string
+	raw, err := NewMockGenerator(false).Stream(context.Background(), StoryRequest{
+		Numbers:    testNumbers,
+		EndingType: storyEndings[0],
+	}, func(text string) error {
+		deltas = append(deltas, text)
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("流式生成失败：%v", err)
+		t.Fatalf("mock Stream() 返回错误: %v", err)
 	}
-	if builder.String() != story {
-		t.Fatal("增量拼接结果与完整正文不一致")
+	if len(deltas) < 2 {
+		t.Fatalf("mock 应分片输出，实际 %d 片", len(deltas))
 	}
-}
-
-func TestMockDropDigitsFailsValidation(t *testing.T) {
-	generator := NewMockGenerator(true)
-	story, err := generator.Generate(context.Background(), StoryRequest{Numbers: testNumbers})
+	payload, err := ParseStoryPayload(raw)
 	if err != nil {
-		t.Fatalf("mock 生成失败：%v", err)
+		t.Fatalf("流式返回拼接后不是合法 JSON: %v", err)
 	}
-	if CheckStory(story, testNumbers).Valid() {
-		t.Fatal("漏数字的 mock 故事不应通过校验")
+	if payload.EndingType != storyEndings[0] {
+		t.Fatalf("ending_type = %q", payload.EndingType)
 	}
 }

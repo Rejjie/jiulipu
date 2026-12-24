@@ -63,7 +63,7 @@ type ShareLink struct {
 	URL     string `json:"url"`
 }
 
-// ArchiveService 读取已归档的故事并生成分享数据，不写库、不消耗配额。
+// ArchiveService 读取已归档的故事并生成分享数据，不写库。
 type ArchiveService struct {
 	db *gorm.DB
 }

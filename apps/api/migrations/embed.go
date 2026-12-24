@@ -19,3 +19,15 @@ var DeviceTotalShakesUp string
 //
 //go:embed 000003_drop_tier_level.up.sql
 var DropTierLevelUp string
+
+// StoryParamsUp 000004 记录数字强制叙事的创作变量（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000004_generation_story_params.up.sql
+var StoryParamsUp string
+
+// DropDailyUsageUp 000005 移除每日额度表（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000005_drop_daily_usage.up.sql
+var DropDailyUsageUp string

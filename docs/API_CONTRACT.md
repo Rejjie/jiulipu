@@ -14,9 +14,9 @@ Base URL：`http://localhost:19765`（本地）；所有业务接口前缀 `/api
 
 | 头 | 必填 | 说明 |
 | --- | --- | --- |
-| `X-Device-Id` | 业务接口必填 | 匿名设备 ID（UUID v4，前端生成并存 localStorage） |
-| `Content-Type` | POST 必填 | `application/json` |
-| `Accept` | 流式接口必填 | `text/event-stream` |
+| `X-Device-Id` | 业务接口必填 |
+| `Content-Type` | POST 必填 |
+| `Accept` | 流式接口必填 |
 
 - `X-Device-Id` 缺失或格式非法（非 UUID v4）→ `400 INVALID_DEVICE_ID`
 - 后端以 `X-Device-Id` 建立/更新 `devices` 记录，不接收请求体中的设备身份字段
@@ -32,7 +32,7 @@ Base URL：`http://localhost:19765`（本地）；所有业务接口前缀 `/api
 失败：
 
 ```json
-{ "code": "QUOTA_EXCEEDED", "message": "今日免费次数已用完，明天再来", "data": null }
+{ "code": "RATE_LIMITED", "message": "请求太频繁了，歇一会儿再试", "data": null }
 ```
 
 - `code`：机器可读错误码，见第 7 节
@@ -89,38 +89,9 @@ Base URL：`http://localhost:19765`（本地）；所有业务接口前缀 `/api
 
 ---
 
-## 2. GET /api/quota
+## 2. POST /api/story/stream
 
-查询当前设备今日剩余次数。
-
-**请求头**：`X-Device-Id`
-
-**响应 200**
-
-```json
-{
-  "code": "OK",
-  "message": "ok",
-  "data": {
-    "date": "2026-12-24",
-    "limit": 5,
-    "used": 2,
-    "remaining": 3,
-    "reserved": 0
-  }
-}
-```
-
-- `used`：MySQL `daily_usage` 中当日已成功次数（真相源）
-- `reserved`：Redis 当前有效预占数（用于说明"正在生成中"的占用）
-- `remaining = max(limit - used - reserved, 0)`
-- 读路径允许使用 Redis 短缓存（TTL ≤ 5s），写路径必须回源 MySQL
-
----
-
-## 3. POST /api/story/stream
-
-生成故事，SSE 流式返回。这是唯一消耗配额的接口。
+生成故事，SSE 流式返回。
 
 **请求头**：`X-Device-Id`、`Accept: text/event-stream`
 
@@ -128,15 +99,15 @@ Base URL：`http://localhost:19765`（本地）；所有业务接口前缀 `/api
 
 ```json
 {
-  "digits": [233, 7, 404, 88, 999, 12, 520, 0, 666, 301],
+  "digits": [23, 7, 40, 88, 99, 12, 52, 1, 66, 30],
   "totalShakes": 6
 }
 ```
 
 | 字段 | 类型 | 必填 | 校验 |
 | --- | --- | --- | --- |
-| `digits` | int[] | 是 | 固定 10 个、互不重复、元素为 0–999 整数；重复返回 `DIGITS_DUPLICATED` |
-| `totalShakes` | int | 是 | ≥1；仅作参考，后端以自身累计值为准 |
+| `digits` | int[] | 是 |
+| `totalShakes` | int | 是 |
 
 > 兼容别名：`deviceKey`（`X-Device-Id` 缺失时回落）、`numbers`（`digits` 别名）、`shakeCount`（`totalShakes` 别名）。`format` 为保留字段，当前不改变响应结构。
 
@@ -157,7 +128,7 @@ X-Accel-Buffering: no
 
 ```
 event: meta
-data: {"storyId":"aB3dK9mQ2xY7","digitCount":10,"remaining":2}
+data: {"storyId":"aB3dK9mQ2xY7","digitCount":10}
 
 event: delta
 data: {"text":"那天 233 号楼的"}
@@ -166,41 +137,39 @@ event: delta
 data: {"text":"电梯在 7 点整"}
 
 event: done
-data: {"storyId":"aB3dK9mQ2xY7","coverage":1,"chars":612,"remaining":2,"createdAt":"2026-12-24T10:00:12+08:00","story":"那天 233 号楼的电梯在 7 点整……","segments":[{"type":"text","text":"那天 "},{"type":"num","text":"233"},{"type":"text","text":" 号楼的电梯在 "},{"type":"num","text":"7"},{"type":"text","text":" 点整……"}]}
+data: {"storyId":"aB3dK9mQ2xY7","coverage":1,"chars":228,"createdAt":"2026-12-24T10:00:12+08:00","story":"那天 23 号楼的电梯在 7 点整……","segments":[{"type":"text","text":"那天 "},{"type":"num","text":"23"},{"type":"text","text":" 号楼的电梯在 "},{"type":"num","text":"7"},{"type":"text","text":" 点整……"}]}
 ```
 
 **SSE 事件（失败）**
 
 ```
 event: error
-data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重试","quotaRefunded":true}
+data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重试"}
 ```
 
-- 流开始前即失败（额度不足/参数非法/并发锁冲突）：**不建立 SSE 流**，直接返回对应 HTTP 状态码与 JSON 包装体，不预占、不扣次
-- 流建立后失败：发送 `event: error` 后关闭连接，`quotaRefunded: true` 表示已释放预占
+- 流开始前即失败（参数非法/并发锁冲突）：**不建立 SSE 流**，直接返回对应 HTTP 状态码与 JSON 包装体
+- 流建立后失败：发送 `event: error` 后关闭连接
 
 **字段说明**
 
 | 事件 | 字段 | 说明 |
 | --- | --- | --- |
-| `meta` | `storyId` | 对外故事 ID（`generations.public_id`），用于详情/分享 |
-| `meta` | `digitCount` | 本次数字个数（固定 10） |
-| `meta` | `remaining` | 预占后的剩余次数 |
-| `delta` | `text` | 增量文本片段，前端按序拼接 |
-| `done` | `coverage` | 数字覆盖率（0–1），成功恒为 1 |
-| `done` | `chars` | 故事字符数（≤1500） |
-| `done` | `story` | 完整正文；前端以本字段覆盖 `delta` 拼接结果（重试成功时尤为必要） |
-| `done` | `segments` | 正文按数字切分后的片段数组，`type` 为 `text` / `num` |
-| `error` | `code` | 错误码，见第 7 节 |
-| `error` | `quotaRefunded` | 是否已释放预占（恒为 true） |
+| `meta` | `storyId` |
+| `meta` | `digitCount` |
+| `delta` | `text` |
+| `done` | `coverage` |
+| `done` | `chars` |
+| `done` | `story` |
+| `done` | `segments` |
+| `error` | `code` |
 
-- 正文格式：连续流水账，无标题与编号；每个输入数字恰好出现一次、首现顺序与输入一致、允许相邻数字合并（9 8 → 98）、不得出现输入串之外的阿拉伯数字、200–1500 字；后端强校验，任一条不满足先重试一次，仍失败按 `CONTENT_INVALID` 处理。
+- 正文格式：模型返回 JSON 信封（`story`/`digit_bindings`/`ending_type`），正文里每个输入数字必须用【】包裹并按输入顺序恰好出现一次、不得出现括号外的阿拉伯数字、180–260 字、不得解释或升华；后端强校验，任一条不满足先把缺陷回灌重试（最多 2 次），仍失败按 `CONTENT_INVALID` 处理。响应中的 `story` 与 `segments` 已去掉【】。
 
-**客户端断开**：后端检测到连接断开须主动取消上游请求并释放预占，不写成功记录。
+**客户端断开**：后端检测到连接断开须主动取消上游请求，不写成功记录。
 
 ---
 
-## 4. GET /api/history
+## 3. GET /api/history
 
 当前设备的历史生成记录，按记录倒序游标分页，并附带累计统计。
 
@@ -210,9 +179,9 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 | 参数 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `deviceKey` | string | 空 | 设备 ID；缺省时回落 `X-Device-Id` |
-| `cursor` | string | 空 | 上一页返回的 `nextCursor`，空表示第一页 |
-| `limit` | int | 20 | 每页条数，最大 50；非法值按 20 处理 |
+| `deviceKey` | string | 空 |
+| `cursor` | string | 空 |
+| `limit` | int | 20 |
 
 **响应 200**
 
@@ -225,8 +194,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
       {
         "storyId": "aB3dK9mQ2xY7abcdefghij",
         "digitCount": 10,
-        "digits": [233, 7, 404, 88, 999, 12, 520, 0, 666, 301],
-        "excerpt": "那天 233 号楼的电梯在 7 点整……",
+        "digits": [23, 7, 40, 88, 99, 12, 52, 1, 66, 30],
+        "excerpt": "那天 23 号楼的电梯在 7 点整……",
         "chars": 612,
         "createdAt": "2026-12-24T10:00:12+08:00"
       }
@@ -251,7 +220,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ---
 
-## 5. GET /api/story/:id
+## 4. GET /api/story/:id
 
 按对外故事 ID 取完整故事。
 
@@ -267,8 +236,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
   "message": "ok",
   "data": {
     "storyId": "aB3dK9mQ2xY7",
-    "digits": [233, 7, 404, 88, 999, 12, 520, 0, 666, 301],
-    "story": "那天 233 号楼的电梯在 7 点整……",
+    "digits": [23, 7, 40, 88, 99, 12, 52, 1, 66, 30],
+    "story": "那天 23 号楼的电梯在 7 点整……",
     "chars": 612,
     "coverage": 1,
     "createdAt": "2026-12-24T10:00:12+08:00",
@@ -290,13 +259,13 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ---
 
-## 6. 分享
+## 5. 分享
 
 分享图由前端用 html-to-image 生成，服务端不渲染图片、不存储图片；`shareId` 直接复用故事 ID（`generations.public_id`），不额外建表。
 
 ### 6.1 POST /api/share
 
-生成分享文案与站内链接。只读，不产生新记录、不消耗配额。
+生成分享文案与站内链接。只读，不产生新记录。
 
 **请求头**：`X-Device-Id`
 
@@ -342,8 +311,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
     "shareId": "aB3dK9mQ2xY7abcdefghij",
     "storyId": "aB3dK9mQ2xY7abcdefghij",
     "digitCount": 10,
-    "digits": [233, 7, 404, 88, 999, 12, 520, 0, 666, 301],
-    "story": "那天 233 号楼的电梯在 7 点整……",
+    "digits": [23, 7, 40, 88, 99, 12, 52, 1, 66, 30],
+    "story": "那天 23 号楼的电梯在 7 点整……",
     "chars": 612,
     "createdAt": "2026-12-24T10:00:12+08:00",
     "segments": [
@@ -360,32 +329,31 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ---
 
-## 7. 错误码表
+## 6. 错误码表
 
-| code | HTTP | 含义 | 是否消耗配额 |
-| --- | --- | --- | --- |
-| `OK` | 200 | 成功 | — |
-| `INVALID_DEVICE_ID` | 400 | 设备 ID 缺失或非 UUID v4 | 否 |
-| `DIGITS_INVALID` | 400 | 数字数量不是 10 个、越界或类型不合法 | 否 |
-| `DIGITS_DUPLICATED` | 400 | 数字串存在重复项 | 否 |
-| `QUOTA_EXCEEDED` | 429 | 今日免费次数已用完 | 否 |
-| `RATE_LIMITED` | 429 | 请求过于频繁（IP/设备维度） | 否 |
-| `GENERATION_IN_PROGRESS` | 409 | 该设备已有生成中的请求 | 否 |
-| `STORY_NOT_FOUND` | 404 | 故事不存在 | 否 |
-| `STORY_FORBIDDEN` | 403 | 故事不属于当前设备 | 否 |
-| `INVALID_CURSOR` | 400 | 历史分页游标非法 | 否 |
-| `INVALID_REQUEST` | 400 | 请求体缺失或格式非法 | 否 |
-| `UPSTREAM_ERROR` | 502 | DeepSeek 调用失败/超时/限流 | 否（已释放预占） |
-| `STREAM_ABORTED` | 499 | 客户端断开或上游流截断 | 否（已释放预占） |
-| `CONTENT_INVALID` | 502 | 数字未恰好出现一次、顺序错、含额外阿拉伯数字、超长或元叙事 | 否（已释放预占） |
-| `INTERNAL_ERROR` | 500 | 后端内部错误/落库失败 | 否（已释放预占） |
+| code | HTTP | 含义 |
+| --- | --- | --- |
+| `OK` | 200 | 成功 |
+| `INVALID_DEVICE_ID` | 400 | 设备 ID 缺失或非 UUID v4 |
+| `DIGITS_INVALID` | 400 | 数字数量不是 10 个、越界或类型不合法 |
+| `DIGITS_DUPLICATED` | 400 | 数字串存在重复项 |
+| `RATE_LIMITED` | 429 | 请求过于频繁（IP/设备维度） |
+| `GENERATION_IN_PROGRESS` | 409 | 该设备已有生成中的请求 |
+| `STORY_NOT_FOUND` | 404 | 故事不存在 |
+| `STORY_FORBIDDEN` | 403 | 故事不属于当前设备 |
+| `INVALID_CURSOR` | 400 | 历史分页游标非法 |
+| `INVALID_REQUEST` | 400 | 请求体缺失或格式非法 |
+| `UPSTREAM_ERROR` | 502 | DeepSeek 调用失败/超时/限流 |
+| `STREAM_ABORTED` | 499 | 客户端断开或上游流截断 |
+| `CONTENT_INVALID` | 502 | 数字未按序【】包裹、缺项或重复、括号外数字、字数越界、含解释升华、ending_type 不符 |
+| `INTERNAL_ERROR` | 500 | 后端内部错误/落库失败 |
 
 - 流式接口在流建立后不再使用 HTTP 状态码表达业务失败，统一用 `event: error`
-- 所有失败路径必须满足"失败不扣次数"：释放预占，不增加 `daily_usage.used_count`
+- MVP 阶段不限制生成次数，`QUOTA_EXCEEDED` 与 `/api/quota` 已移除
 
 ---
 
-## 8. 幂等与重试约定
+## 7. 幂等与重试约定
 
 - 生成接口非幂等，但同一设备串行：并发请求返回 `409 GENERATION_IN_PROGRESS`
 - 客户端仅在收到 `error` 或网络中断时展示「重试」，重试使用同一 `digits`
@@ -394,11 +362,11 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ---
 
-## 9. 埋点上报
+## 8. 埋点上报
 
-### 9.1 POST /api/events
+### 8.1 POST /api/events
 
-记录前端埋点，只写日志、不落库、不消耗配额。无需 `X-Device-Id`（`sendBeacon` 不便携带自定义头），按 IP 限流。
+记录前端埋点，只写日志、不落库。无需 `X-Device-Id`（`sendBeacon` 不便携带自定义头），按 IP 限流。
 
 **请求体**
 
@@ -408,7 +376,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 | 字段 | 类型 | 必填 | 校验 |
 | --- | --- | --- | --- |
-| `event` | string | 是 | 仅允许 `shake`、`save_image` |
+| `event` | string | 是 |
 
 **响应 200**
 

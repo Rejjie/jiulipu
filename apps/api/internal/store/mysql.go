@@ -37,7 +37,7 @@ func OpenMySQL(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// newGormLogger 只在告警级别以上输出 SQL；record not found 是配额查询的正常分支，不当作错误打日志。
+// newGormLogger 只在告警级别以上输出 SQL；record not found 是设备/故事查询的正常分支，不当作错误打日志。
 func newGormLogger() logger.Interface {
 	return logger.New(log.New(os.Stdout, "", log.LstdFlags), logger.Config{
 		SlowThreshold:             200 * time.Millisecond,

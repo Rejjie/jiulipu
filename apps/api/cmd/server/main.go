@@ -52,7 +52,7 @@ func main() {
 
 	redisClient, err := store.OpenRedis(cfg.RedisURL)
 	if err != nil {
-		// Redis 只做预占、限流、生成锁与短缓存，不可用时仅降级观测能力，不阻塞启动。
+		// Redis 只做限流、生成锁与短缓存，不可用时仅降级观测能力，不阻塞启动。
 		logger.Warn("Redis 不可用，本次启动跳过 Redis 能力", "error", err)
 	}
 
@@ -64,14 +64,12 @@ func main() {
 		generator = services.NewMockGenerator(cfg.MockDropDigits)
 	}
 
-	quotaService := service.NewQuotaService(db, redisClient, cfg.DailyLimit)
-	storyService := service.NewStoryService(db, redisClient, generator, cfg.DailyLimit)
+	storyService := service.NewStoryService(db, redisClient, generator)
 	historyService := service.NewHistoryService(db)
 	archiveService := service.NewArchiveService(db)
 
 	router := api.NewRouter(api.Deps{
 		Config:  cfg,
-		Quota:   quotaService,
 		Story:   storyService,
 		History: historyService,
 		Archive: archiveService,
@@ -92,7 +90,6 @@ func main() {
 	go func() {
 		logger.Info("服务已启动",
 			"addr", server.Addr,
-			"dailyLimit", cfg.DailyLimit,
 			"autoMigrate", cfg.AutoMigrate,
 			"corsOrigins", cfg.CORSOrigins,
 			"redis", redisClient != nil,

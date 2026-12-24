@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { DigitBoard } from '../components/DigitBoard'
-import { QuotaBar } from '../components/QuotaBar'
 import { ResultSection } from '../components/ResultSection'
 import { StoryPanel } from '../components/StoryPanel'
-import { ApiError, fetchQuota, streamStory } from '../lib/api'
+import { ApiError, streamStory } from '../lib/api'
 import { getDeviceKey } from '../lib/deviceKey'
 import { DIGITS_PER_STORY, generateDigits } from '../lib/digits'
 import { track } from '../lib/track'
-import type { MetaEvent, Phase, QuotaData, Segment, StoryCardData } from '../types'
+import type { MetaEvent, Phase, Segment, StoryCardData } from '../types'
 
 const LOADING_BUTTON_COPY = '正在离谱…'
 
@@ -18,14 +17,11 @@ function toFriendlyError(error: unknown): string {
     if (error.code === 'RATE_LIMITED') {
       return '请求太频繁，歇一会儿再试'
     }
-    if (error.status === 429 || error.code === 'QUOTA_EXCEEDED') {
-      return '今天离谱够了，明天再来'
-    }
     if (error.code === 'CONTENT_INVALID') {
-      return '这次没写好，再试一次（不扣次数）'
+      return '这次没写好，再试一次'
     }
     if (error.code === 'UPSTREAM_ERROR' || error.status === 502) {
-      return 'AI 走神了，再试一次（不扣次数）'
+      return 'AI 走神了，再试一次'
     }
     if (error.code === 'GENERATION_IN_PROGRESS') {
       return '上一个故事还在生成，稍等一下'
@@ -34,11 +30,7 @@ function toFriendlyError(error: unknown): string {
       return '设备标识异常，刷新页面后再试'
     }
   }
-  return '服务开小差了，稍后再试（不扣次数）'
-}
-
-function isQuotaError(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 429 || error.code === 'QUOTA_EXCEEDED')
+  return '服务开小差了，稍后再试'
 }
 
 export function HomePage() {
@@ -47,8 +39,6 @@ export function HomePage() {
   const [rollToken, setRollToken] = useState(0)
   const [phase, setPhase] = useState<Phase>('idle')
   const [shakes, setShakes] = useState(0)
-  const [generations, setGenerations] = useState(0)
-  const [quota, setQuota] = useState<QuotaData | null>(null)
   const [story, setStory] = useState('')
   const [segments, setSegments] = useState<Segment[] | null>(null)
   const [meta, setMeta] = useState<MetaEvent | null>(null)
@@ -59,31 +49,12 @@ export function HomePage() {
 
   const abortRef = useRef<AbortController | null>(null)
 
-  const refreshQuota = useCallback(async () => {
-    try {
-      setQuota(await fetchQuota(deviceKey))
-    } catch {
-      // 次数只用于展示，生成结果以服务端返回的 remaining 为准
-    }
-  }, [deviceKey])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchQuota(deviceKey, controller.signal)
-      .then(setQuota)
-      .catch(() => undefined)
-    return () => controller.abort()
-  }, [deviceKey])
-
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  const remaining = quota?.remaining ?? null
-  const outOfQuota = remaining !== null && remaining <= 0
   const busy = phase === 'rolling' || phase === 'generating'
 
   const canShake = !busy
-  const canGenerate =
-    (phase === 'rolled' || phase === 'failed') && digits.length === DIGITS_PER_STORY && !outOfQuota
+  const canGenerate = (phase === 'rolled' || phase === 'failed') && digits.length === DIGITS_PER_STORY
 
   const runGenerate = useCallback(
     async (sourceDigits: number[]) => {
@@ -104,10 +75,7 @@ export function HomePage() {
           digits: sourceDigits,
           totalShakes: shakes,
           signal: controller.signal,
-          onMeta: (event) => {
-            setMeta(event)
-            setQuota((current) => (current ? { ...current, remaining: event.remaining } : current))
-          },
+          onMeta: (event) => setMeta(event),
           onDelta: (text) => setStory((current) => current + text),
         })
 
@@ -118,29 +86,21 @@ export function HomePage() {
         setMeta({
           storyId: result.storyId,
           digitCount: sourceDigits.length,
-          remaining: result.remaining,
         })
-        setQuota((current) => (current ? { ...current, remaining: result.remaining } : current))
-        setGenerations((count) => count + 1)
         setPhase('done')
-        void refreshQuota()
       } catch (caught) {
         if (controller.signal.aborted) {
           return
         }
-        if (isQuotaError(caught)) {
-          setQuota((current) => (current ? { ...current, remaining: 0 } : current))
-        }
         setError(toFriendlyError(caught))
         setPhase('failed')
-        void refreshQuota()
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null
         }
       }
     },
-    [deviceKey, shakes, generations, refreshQuota],
+    [deviceKey, shakes],
   )
 
   const handleShake = () => {
@@ -180,7 +140,7 @@ export function HomePage() {
   }
 
   const handleAgain = () => {
-    if (busy || outOfQuota) {
+    if (busy) {
       return
     }
     setDigits(generateDigits())
@@ -224,7 +184,6 @@ export function HomePage() {
             >
               历史
             </a>
-            <QuotaBar remaining={remaining} />
           </div>
         </header>
 
@@ -261,7 +220,7 @@ export function HomePage() {
                 data={cardData}
                 deviceKey={deviceKey}
                 onAgain={handleAgain}
-                againDisabled={busy || outOfQuota}
+                againDisabled={busy}
               />
             ) : (
               <StoryPanel

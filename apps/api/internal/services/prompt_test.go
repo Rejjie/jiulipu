@@ -1,56 +1,58 @@
 package services
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 )
 
-var testNumbers = []int{8, 56, 404, 199, 0, 7, 23, 88, 999, 135}
+var testNumbers = []int{8, 56, 44, 19, 7, 23, 88, 99, 35, 12}
 
 func TestBuildSystemPromptCoversEngineRules(t *testing.T) {
 	system := BuildSystemPrompt()
 	for _, keyword := range []string{
-		"数字串酒后胡编故事机",
-		"本次固定 10 个数字，互不重复",
-		"每个输入数字在正文中恰好出现一次",
-		"首次出现顺序必须与输入顺序严格一致",
-		"相邻数字可合并",
-		"不得出现输入串之外的阿拉伯数字",
-		"禁止办事流程链",
-		"节奏母本",
+		"数字强制叙事引擎",
+		"用【】包裹",
+		"每个数字只出现一次",
+		"禁止解释数字含义",
+		"只输出JSON",
+		"digit_bindings",
+		"ending_type",
+		"self_check",
 	} {
 		if !strings.Contains(system, keyword) {
-			t.Errorf("system 提示词缺少关键约束：%s", keyword)
+			t.Fatalf("system prompt 缺少关键规则 %q", keyword)
 		}
 	}
 }
 
-func TestBuildUserMessage(t *testing.T) {
-	message, err := BuildUserMessage(testNumbers)
+func TestBuildUserMessageCarriesStoryParams(t *testing.T) {
+	params := StoryParams{Seed: "KTV", Twist: "身份反转", Ending: "身份错位", MemeDensity: "low"}
+	user, err := BuildUserMessage(testNumbers, params)
 	if err != nil {
-		t.Fatalf("拼装 user 段失败：%v", err)
+		t.Fatalf("BuildUserMessage() 返回错误: %v", err)
 	}
-	want := "数字串：8 56 404 199 0 7 23 88 999 135\n请直接输出故事正文。"
-	if message != want {
-		t.Fatalf("user 段为 %q，期望 %q", message, want)
+	for _, keyword := range []string{
+		"8 56 44 19 7 23 88 99 35 12",
+		"【故事种子】KTV",
+		"【反转类型】身份反转",
+		"【收束方式】身份错位",
+		"【梗密度】low",
+		"185-230字",
+		"digit_bindings",
+	} {
+		if !strings.Contains(user, keyword) {
+			t.Fatalf("user prompt 缺少 %q", keyword)
+		}
 	}
 }
 
 func TestBuildUserMessageRejectsInvalidNumbers(t *testing.T) {
-	if _, err := BuildUserMessage([]int{1, 2, 3}); err == nil {
-		t.Fatal("少于 10 个数字必须报错")
+	params := PickStoryParams(rand.New(rand.NewSource(1)))
+	if _, err := BuildUserMessage([]int{8, 56}, params); err == nil {
+		t.Fatal("数字数量不足时应返回错误")
 	}
-	if _, err := BuildUserMessage([]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 9}); err == nil {
-		t.Fatal("重复数字必须报错")
-	}
-}
-
-func TestBuildPrompt(t *testing.T) {
-	prompt := BuildPrompt(testNumbers)
-	if !strings.Contains(prompt, "数字串：8 56 404") {
-		t.Fatal("完整提示词缺少 user 段")
-	}
-	if BuildPrompt([]int{1}) != "" {
-		t.Fatal("非法数字串应返回空串")
+	if BuildPrompt([]int{8, 56}, params) != "" {
+		t.Fatal("非法输入时 BuildPrompt 应返回空串")
 	}
 }

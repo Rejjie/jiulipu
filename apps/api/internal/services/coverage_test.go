@@ -1,59 +1,37 @@
 package services
 
 import (
+	"slices"
 	"testing"
 )
 
-func TestCheckSequenceExactOnceInOrder(t *testing.T) {
-	coverage, missing, issues := CheckSequence(storyWithNumbers(testNumbers), testNumbers)
-	if coverage != 1 || len(missing) != 0 || len(issues) != 0 {
-		t.Fatalf("coverage=%v missing=%v issues=%v", coverage, missing, issues)
+func TestBracketedTokensKeepsOrder(t *testing.T) {
+	story := "我先拿【8】块钱，又看见【56】个人，最后收到【8】块。"
+	tokens := BracketedTokens(story)
+	if want := []string{"8", "56", "8"}; !slices.Equal(tokens, want) {
+		t.Fatalf("BracketedTokens() = %v，期望 %v", tokens, want)
 	}
 }
 
-func TestCheckSequenceRejectsRepeat(t *testing.T) {
-	story := storyWithNumbers(testNumbers) + "我又拿起 8 号单据看了一眼。"
-	_, _, issues := CheckSequence(story, testNumbers)
-	if len(issues) == 0 {
-		t.Fatal("重复数字必须被判定违规")
+func TestFindExtraNumbersIgnoresBracketed(t *testing.T) {
+	story := "【8】号窗口有 56 个人，收了我 500 块，又退了【56】块。"
+	extra := FindExtraNumbers(story, []int{8, 56})
+	if want := []int{500}; !slices.Equal(extra, want) {
+		t.Fatalf("FindExtraNumbers() = %v，期望 %v", extra, want)
 	}
 }
 
-func TestCheckSequenceRejectsMissing(t *testing.T) {
-	story := storyWithNumbers(testNumbers[:9])
-	coverage, missing, issues := CheckSequence(story, testNumbers)
-	if coverage >= 1 || len(missing) == 0 || len(issues) == 0 {
-		t.Fatalf("缺数字应判违规：coverage=%v missing=%v issues=%v", coverage, missing, issues)
+func TestContainsExplanation(t *testing.T) {
+	if !ContainsExplanation("这个数字代表着运气。") {
+		t.Fatal("应识别解释性表达")
+	}
+	if ContainsExplanation("我抱着【8】个包子跑了一路。") {
+		t.Fatal("正常叙事不应被判定为解释")
 	}
 }
 
-func TestCheckSequenceRejectsWrongOrder(t *testing.T) {
-	story := "我拿着56号单据站在楼道里。我拿着8号单据站在楼道里。"
-	for _, number := range testNumbers[2:] {
-		story += sentenceOf(number)
-	}
-	_, _, issues := CheckSequence(story, testNumbers)
-	if len(issues) == 0 {
-		t.Fatal("顺序错乱必须被判定违规")
-	}
-}
-
-func TestCheckSequenceAllowsAdjacentMerge(t *testing.T) {
-	numbers := []int{9, 8, 1, 2, 3, 4, 5, 6, 7, 0}
-	story := "我98年出生。" + storyWithNumbers(numbers[2:])
-	coverage, missing, issues := CheckSequence(story, numbers)
-	if coverage != 1 || len(missing) != 0 || len(issues) != 0 {
-		t.Fatalf("合并写法应通过：coverage=%v missing=%v issues=%v", coverage, missing, issues)
-	}
-}
-
-func TestFindExtraNumbers(t *testing.T) {
-	story := storyWithNumbers(testNumbers) + "柜子上贴着 1234 号封条。"
-	extra := FindExtraNumbers(story, testNumbers)
-	if len(extra) != 1 || extra[0] != 1234 {
-		t.Fatalf("额外数字为 %v，期望 [1234]", extra)
-	}
-	if extra := FindExtraNumbers("我98年出生。", []int{9, 8, 1, 2, 3, 4, 5, 6, 7, 0}); len(extra) != 0 {
-		t.Fatalf("相邻合并写法不应算作额外数字：%v", extra)
+func TestStripDigitMarkers(t *testing.T) {
+	if got := StripDigitMarkers("我拿了【8】块和【56】张票"); got != "我拿了8块和56张票" {
+		t.Fatalf("StripDigitMarkers() = %q", got)
 	}
 }

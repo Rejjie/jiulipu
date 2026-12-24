@@ -1,7 +1,7 @@
 -- 就离谱（jiulipu）数据库结构 v1.0
 -- 目标：MySQL 8.0+，字符集 utf8mb4 / utf8mb4_0900_ai_ci
 -- 说明：本文件仅含建表语句，不含迁移工具与种子数据。
---       MySQL 是唯一真相源，Redis 仅做配额预占、限流、生成锁、quota 短缓存。
+--       MySQL 是唯一真相源，Redis 仅做限流与生成锁。
 
 SET NAMES utf8mb4;
 
@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS `generations` (
   `error_code`        VARCHAR(32)     NULL                    COMMENT '失败时的错误码，如 UPSTREAM_ERROR',
   `prompt_version`    VARCHAR(16)     NOT NULL DEFAULT 'v1'   COMMENT '提示词版本号',
   `model`             VARCHAR(64)     NOT NULL DEFAULT ''     COMMENT '实际使用的模型标识，mock 时为 mock',
+  `seed`              VARCHAR(32)     NOT NULL DEFAULT ''     COMMENT '创作变量：故事种子，如 KTV',
+  `twist`             VARCHAR(16)     NOT NULL DEFAULT ''     COMMENT '创作变量：反转类型，如 身份反转',
+  `ending_type`       VARCHAR(16)     NOT NULL DEFAULT ''     COMMENT '创作变量：收束方式，如 身份错位',
+  `meme_density`      VARCHAR(8)      NOT NULL DEFAULT ''     COMMENT '创作变量：梗密度 low/medium/high',
   `latency_ms`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '生成耗时（毫秒）',
   `created_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
   PRIMARY KEY (`id`),
@@ -51,22 +55,3 @@ CREATE TABLE IF NOT EXISTS `generations` (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = '故事生成记录';
-
--- ---------------------------------------------------------------------------
--- daily_usage：每日配额用量。按 设备 × 自然日（Asia/Shanghai）唯一。
--- 仅成功生成才累加 used_count；失败必须不写增量。
--- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `daily_usage` (
-  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `device_id`   CHAR(36)        NOT NULL                COMMENT '设备 ID，对应 devices.device_id',
-  `usage_date`  DATE            NOT NULL                COMMENT '使用日期（Asia/Shanghai 自然日）',
-  `used_count`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '当日已成功消耗次数',
-  `created_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
-  `updated_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_daily_usage_device_date` (`device_id`, `usage_date`),
-  KEY `idx_daily_usage_date` (`usage_date`)
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4
-  COLLATE = utf8mb4_0900_ai_ci
-  COMMENT = '每日免费配额用量';

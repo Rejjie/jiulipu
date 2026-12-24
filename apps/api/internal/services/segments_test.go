@@ -36,10 +36,18 @@ func TestBuildSegmentsSplitsTextAndNumbers(t *testing.T) {
 }
 
 func TestBuildSegmentsCoversMockStory(t *testing.T) {
-	story, err := NewMockGenerator(false).Generate(context.Background(), StoryRequest{Numbers: testNumbers})
+	raw, err := NewMockGenerator(false).Generate(context.Background(), StoryRequest{
+		Numbers:    testNumbers,
+		EndingType: storyEndings[0],
+	})
 	if err != nil {
 		t.Fatalf("构造 mock 故事失败: %v", err)
 	}
+	payload, err := ParseStoryPayload(raw)
+	if err != nil {
+		t.Fatalf("mock 输出不是合法 JSON: %v", err)
+	}
+	story := StripDigitMarkers(payload.Story)
 	segments := BuildSegments(story, testNumbers)
 
 	var joined strings.Builder

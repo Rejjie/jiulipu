@@ -20,7 +20,6 @@ const RequestIDHeader = "X-Request-Id"
 // Deps 路由依赖集合。
 type Deps struct {
 	Config    config.Config
-	Quota     *service.QuotaService
 	Story     *service.StoryService
 	History   *service.HistoryService
 	Archive   *service.ArchiveService
@@ -38,7 +37,6 @@ func NewRouter(deps Deps) *gin.Engine {
 	apiGroup := router.Group("/api")
 	// 限流只覆盖业务接口，/health 作为探针必须永远可达。
 	apiGroup.Use(RateLimitMiddleware(deps.RateLimit))
-	apiGroup.GET("/quota", QuotaHandler(deps.Quota))
 	apiGroup.POST("/story/stream", StoryStreamHandler(deps.Story))
 	apiGroup.GET("/history", HistoryHandler(deps.History))
 	apiGroup.GET("/story/:id", StoryDetailHandler(deps.Archive))

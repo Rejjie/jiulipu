@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const validStreamBody = `{"digits":[8,56,404,199,0,7,23,88,999,135],"totalShakes":1}`
+const validStreamBody = `{"digits":[8,56,44,19,7,23,88,99,35,12],"totalShakes":1}`
 
 func TestStoryStreamRequestValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)

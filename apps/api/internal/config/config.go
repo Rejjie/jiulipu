@@ -12,8 +12,6 @@ import (
 const (
 	// DefaultPort 服务默认监听端口。
 	DefaultPort = 19765
-	// DefaultDailyLimit 每设备每日免费次数默认值。
-	DefaultDailyLimit = 5
 	// DefaultRateLimitPerMinute 每分钟每 IP / 每设备请求上限默认值。
 	DefaultRateLimitPerMinute = 60
 	// DefaultCORSOrigin CORS_ORIGIN 未配置时的本地开发来源，不启用通配 *。
@@ -25,7 +23,6 @@ type Config struct {
 	Port               int
 	MySQLDSN           string
 	RedisURL           string
-	DailyLimit         int
 	RateLimitPerMinute int
 	CORSOrigins        []string
 	AutoMigrate        bool
@@ -40,7 +37,6 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		Port:               DefaultPort,
-		DailyLimit:         DefaultDailyLimit,
 		RateLimitPerMinute: DefaultRateLimitPerMinute,
 	}
 
@@ -58,14 +54,6 @@ func Load() (Config, error) {
 	}
 
 	cfg.RedisURL = strings.TrimSpace(os.Getenv("REDIS_URL"))
-
-	if raw := strings.TrimSpace(os.Getenv("DAILY_LIMIT")); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil || limit <= 0 {
-			return Config{}, fmt.Errorf("DAILY_LIMIT 配置非法：%q", raw)
-		}
-		cfg.DailyLimit = limit
-	}
 
 	if raw := strings.TrimSpace(os.Getenv("RATE_LIMIT_PER_MINUTE")); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -86,7 +74,7 @@ func Load() (Config, error) {
 	cfg.HasDeepSeekKey = cfg.DeepSeekAPIKey != ""
 	cfg.DeepSeekBaseURL = strings.TrimSpace(os.Getenv("DEEPSEEK_BASE_URL"))
 	cfg.DeepSeekModel = strings.TrimSpace(os.Getenv("DEEPSEEK_MODEL"))
-	// mock 生成器故意漏数字，仅用于验证“失败不扣次数”，默认关闭。
+	// mock 生成器故意漏数字，仅用于验证正文校验与重试，默认关闭。
 	cfg.MockDropDigits = isTruthy(os.Getenv("MOCK_STORY_DROP_DIGITS"))
 
 	return cfg, nil

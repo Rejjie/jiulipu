@@ -46,7 +46,7 @@ func StoryStreamHandler(story *service.StoryService) gin.HandlerFunc {
 			return
 		}
 
-		// 锁、配额与快照都在建流前完成，失败时仍可返回普通 JSON 状态码。
+		// 锁与设备快照都在建流前完成，失败时仍可返回普通 JSON 状态码。
 		session, err := story.Prepare(c.Request.Context(), req)
 		if err != nil {
 			respondStoryError(c, err)
@@ -72,16 +72,14 @@ func StoryStreamHandler(story *service.StoryService) gin.HandlerFunc {
 			var storyErr *service.StoryError
 			if errors.As(err, &storyErr) {
 				_ = writer.event("error", gin.H{
-					"code":          storyErr.Code,
-					"message":       storyErr.Message,
-					"quotaRefunded": storyErr.QuotaRefunded,
+					"code":    storyErr.Code,
+					"message": storyErr.Message,
 				})
 				return
 			}
 			_ = writer.event("error", gin.H{
-				"code":          CodeInternalError,
-				"message":       MessageInternalError,
-				"quotaRefunded": true,
+				"code":    CodeInternalError,
+				"message": MessageInternalError,
 			})
 			return
 		}
@@ -90,7 +88,6 @@ func StoryStreamHandler(story *service.StoryService) gin.HandlerFunc {
 			StoryID:   result.StoryID,
 			Coverage:  result.Coverage,
 			Chars:     result.Chars,
-			Remaining: result.Remaining,
 			CreatedAt: result.CreatedAt.In(service.UsageLocation).Format(time.RFC3339),
 			Story:     result.Story,
 			Segments:  result.Segments,
@@ -103,7 +100,6 @@ type storyDonePayload struct {
 	StoryID   string             `json:"storyId"`
 	Coverage  float64            `json:"coverage"`
 	Chars     int                `json:"chars"`
-	Remaining int                `json:"remaining"`
 	CreatedAt string             `json:"createdAt"`
 	Story     string             `json:"story"`
 	Segments  []services.Segment `json:"segments"`

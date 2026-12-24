@@ -10,7 +10,7 @@ import (
 
 // ApplySchema 执行内嵌的建表脚本。
 // 000001 全部为 CREATE TABLE IF NOT EXISTS，可重复执行；
-// 000002/000003 是 ALTER，需要先查 information_schema，只在旧库缺列时执行一次。
+// 000002 起是 ALTER/DROP，需要先查 information_schema，只在旧库需要时执行一次。
 func ApplySchema(db *gorm.DB) error {
 	if err := execStatements(db, migrations.InitUp, "000001_init.up.sql"); err != nil {
 		return err
@@ -31,7 +31,27 @@ func ApplySchema(db *gorm.DB) error {
 		return err
 	}
 	if hasTier {
-		return execStatements(db, migrations.DropTierLevelUp, "000003_drop_tier_level.up.sql")
+		if err := execStatements(db, migrations.DropTierLevelUp, "000003_drop_tier_level.up.sql"); err != nil {
+			return err
+		}
+	}
+
+	hasSeed, err := columnExists(db, "generations", "seed")
+	if err != nil {
+		return err
+	}
+	if !hasSeed {
+		if err := execStatements(db, migrations.StoryParamsUp, "000004_generation_story_params.up.sql"); err != nil {
+			return err
+		}
+	}
+
+	hasDailyUsage, err := tableExists(db, "daily_usage")
+	if err != nil {
+		return err
+	}
+	if hasDailyUsage {
+		return execStatements(db, migrations.DropDailyUsageUp, "000005_drop_daily_usage.up.sql")
 	}
 	return nil
 }
@@ -55,6 +75,16 @@ func columnExists(db *gorm.DB, table, column string) (bool, error) {
 		"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?"
 	if err := db.Raw(query, table, column).Scan(&count).Error; err != nil {
 		return false, fmt.Errorf("检查列 %s.%s 是否存在失败: %w", table, column, err)
+	}
+	return count > 0, nil
+}
+
+func tableExists(db *gorm.DB, table string) (bool, error) {
+	var count int64
+	const query = "SELECT COUNT(*) FROM information_schema.TABLES " +
+		"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?"
+	if err := db.Raw(query, table).Scan(&count).Error; err != nil {
+		return false, fmt.Errorf("检查表 %s 是否存在失败: %w", table, err)
 	}
 	return count > 0, nil
 }
