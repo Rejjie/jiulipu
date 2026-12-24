@@ -21,14 +21,14 @@ function toFriendlyError(error: unknown): string {
     if (error.status === 429 || error.code === 'QUOTA_EXCEEDED') {
       return '今天离谱够了，明天再来'
     }
+    if (error.code === 'CONTENT_INVALID') {
+      return '这次没写好，再试一次（不扣次数）'
+    }
     if (error.code === 'UPSTREAM_ERROR' || error.status === 502) {
       return 'AI 走神了，再试一次（不扣次数）'
     }
     if (error.code === 'GENERATION_IN_PROGRESS') {
       return '上一个故事还在生成，稍等一下'
-    }
-    if (error.code === 'CONTENT_INVALID') {
-      return '这次没写好，再试一次（不扣次数）'
     }
     if (error.code === 'INVALID_DEVICE_ID') {
       return '设备标识异常，刷新页面后再试'

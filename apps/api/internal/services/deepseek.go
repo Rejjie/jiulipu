@@ -195,7 +195,8 @@ type chatRequestBody struct {
 	FrequencyPenalty float64       `json:"frequency_penalty"`
 	PresencePenalty  float64       `json:"presence_penalty"`
 	MaxTokens        int           `json:"max_tokens"`
-	Thinking         chatThinking  `json:"thinking"`
+	// Thinking 官方原生字段；OpenAI SDK 里的 extra_body 只是包装，裸 HTTP 直接放在 body 顶层。
+	Thinking chatThinking `json:"thinking"`
 }
 
 func (g *DeepSeekGenerator) buildBody(req StoryRequest, stream bool) ([]byte, error) {

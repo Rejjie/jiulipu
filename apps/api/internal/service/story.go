@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,9 +42,11 @@ const (
 const (
 	generationStatusSuccess = "success"
 	generationStatusFailed  = "failed"
-	promptVersion           = "v4"
-	publicIDLength          = 22
-	base62Alphabet          = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	// maxGenerateRetries 正文校验失败后，同一预占内最多再向上游要几次。
+	maxGenerateRetries = 2
+	promptVersion      = "v4"
+	publicIDLength     = 22
+	base62Alphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
 
 // StoryError 带错误码与 HTTP 状态的业务错误。
@@ -235,19 +238,22 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 
 	check := services.CheckStory(story, sess.req.Numbers)
 	coverage = check.Coverage
-	if !check.Valid() {
-		// 同一预占内向上游非流式重试一次，不额外占用配额。
-		retried, retryErr := sess.svc.generator.Generate(ctx, sess.generatorRequest)
+	// 不合格时在同一预占内向上游非流式重试，最多 maxGenerateRetries 次，不额外占用配额。
+	// 重试时把具体缺陷回灌进 user 提示词，让模型针对性改写，而不是盲重试。
+	for attempt := 0; attempt < maxGenerateRetries && !check.Valid(); attempt++ {
+		retryRequest := sess.generatorRequest
+		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, check)
+		retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
 		if retryErr != nil {
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
 		}
 		check = services.CheckStory(retried, sess.req.Numbers)
 		coverage = check.Coverage
-		if !check.Valid() {
-			sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
-			return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
-		}
 		story = retried
+	}
+	if !check.Valid() {
+		sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
+		return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
 	}
 
 	story = strings.TrimSpace(story)
@@ -267,6 +273,33 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		Story:     story,
 		Segments:  services.BuildSegments(story, sess.req.Numbers),
 	}, nil
+}
+
+// correctiveUserPrompt 把上一版的具体缺陷回灌给模型，要求整篇重写。
+func correctiveUserPrompt(base string, check services.StoryCheck) string {
+	var b strings.Builder
+	b.WriteString(base)
+	b.WriteString("\n\n【必须修正】上一版没有通过校验：")
+	if len(check.Missing) > 0 {
+		fmt.Fprintf(&b, "缺少数字 %s；", joinInts(check.Missing))
+	}
+	if len(check.Issues) > 0 {
+		b.WriteString(strings.Join(check.Issues, "；"))
+		b.WriteString("；")
+	}
+	if len(check.Extra) > 0 {
+		fmt.Fprintf(&b, "出现了输入串之外的数字 %s；", joinInts(check.Extra))
+	}
+	b.WriteString("请整篇重写，10 个数字必须按输入顺序以阿拉伯数字出现且各一次。")
+	return b.String()
+}
+
+func joinInts(values []int) string {
+	parts := make([]string, len(values))
+	for i, value := range values {
+		parts[i] = strconv.Itoa(value)
+	}
+	return strings.Join(parts, "、")
 }
 
 // logGeneration 输出生成结果的结构化日志：只含 generationId/耗时/coverage/status，

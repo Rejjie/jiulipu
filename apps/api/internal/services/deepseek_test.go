@@ -13,19 +13,36 @@ import (
 func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
 	var gotPath, gotAuth, gotStream, gotThinking string
 	var gotModel string
+	var gotParams struct {
+		Temperature      float64
+		TopP             float64 `json:"top_p"`
+		FrequencyPenalty float64 `json:"frequency_penalty"`
+		PresencePenalty  float64 `json:"presence_penalty"`
+		MaxTokens        int     `json:"max_tokens"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
 		var body struct {
-			Model    string `json:"model"`
-			Stream   bool   `json:"stream"`
-			Thinking struct {
+			Model       string  `json:"model"`
+			Stream      bool    `json:"stream"`
+			Temperature float64 `json:"temperature"`
+			TopP        float64 `json:"top_p"`
+			Frequency   float64 `json:"frequency_penalty"`
+			Presence    float64 `json:"presence_penalty"`
+			MaxTokens   int     `json:"max_tokens"`
+			Thinking    struct {
 				Type string `json:"type"`
 			} `json:"thinking"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		gotModel = body.Model
 		gotThinking = body.Thinking.Type
+		gotParams.Temperature = body.Temperature
+		gotParams.TopP = body.TopP
+		gotParams.FrequencyPenalty = body.Frequency
+		gotParams.PresencePenalty = body.Presence
+		gotParams.MaxTokens = body.MaxTokens
 		gotStream = "false"
 		if body.Stream {
 			gotStream = "true"
@@ -80,6 +97,16 @@ func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
 	}
 	if gotThinking != "disabled" {
 		t.Fatalf("thinking.type = %q，期望 disabled（DeepSeek 默认为 enabled）", gotThinking)
+	}
+	if gotParams.Temperature != 1.3 {
+		t.Fatalf("temperature = %v，期望 1.3", gotParams.Temperature)
+	}
+	if gotParams.TopP != StoryTopP || gotParams.FrequencyPenalty != StoryFrequencyPenalty ||
+		gotParams.PresencePenalty != StoryPresencePenalty || gotParams.MaxTokens != StoryMaxTokens {
+		t.Fatalf("采样参数与规范不一致：%+v", gotParams)
+	}
+	if StoryMaxTokens != 4096 || StoryTemperature != 1.35 {
+		t.Fatalf("默认参数漂移：max_tokens=%d temperature=%v", StoryMaxTokens, StoryTemperature)
 	}
 }
 
