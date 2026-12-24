@@ -1,0 +1,53 @@
+package api
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/Rejjie/jiulipu/apps/api/internal/service"
+)
+
+// HistoryHandler GET /api/history：当前设备的历史生成记录与累计统计。
+// 设备标识优先取 query deviceKey，缺失时回落 X-Device-Id。
+func HistoryHandler(history *service.HistoryService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		deviceKey := resolveDeviceKey(c)
+		if deviceKey == "" || utf8.RuneCountInString(deviceKey) > maxDeviceKeyLength {
+			respondError(c, http.StatusBadRequest, CodeInvalidDeviceID, MessageInvalidDeviceID)
+			return
+		}
+
+		page, err := history.List(c.Request.Context(), deviceKey, c.Query("cursor"), parseHistoryLimit(c.Query("limit")))
+		if err != nil {
+			var storyErr *service.StoryError
+			if errors.As(err, &storyErr) {
+				respondStoryError(c, err)
+				return
+			}
+			slog.Error("查询历史记录失败",
+				"requestId", c.GetString("requestId"),
+				"deviceKey", deviceKey,
+				"error", err,
+			)
+			respondError(c, http.StatusInternalServerError, CodeInternalError, MessageInternalError)
+			return
+		}
+
+		respondOK(c, page)
+	}
+}
+
+// parseHistoryLimit 非法值交给 service 兜底为默认条数。
+func parseHistoryLimit(raw string) int {
+	limit, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 0
+	}
+	return limit
+}

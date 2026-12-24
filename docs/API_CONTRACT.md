@@ -51,7 +51,7 @@ Base URL：`http://localhost:3001`（本地）；所有业务接口前缀 `/api`
 
 - 时间统一 RFC3339（`2026-12-24T10:00:00+08:00`）
 - 计数日按 `Asia/Shanghai` 自然日划分
-- 分页参数：`page`（从 1 开始，默认 1）、`pageSize`（默认 10，最大 50）
+- 历史列表使用游标分页：`cursor` 为上一页返回的不透明字符串，空表示第一页；`limit` 默认 20，最大 50
 
 ---
 
@@ -198,7 +198,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ## 4. GET /api/history
 
-当前设备的历史生成记录，按时间倒序分页。
+当前设备的历史生成记录，按记录倒序游标分页，并附带累计统计。
 
 **请求头**：`X-Device-Id`
 
@@ -206,8 +206,9 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 | 参数 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `page` | int | 1 | 页码，从 1 开始 |
-| `pageSize` | int | 10 | 每页条数，最大 50 |
+| `deviceKey` | string | 空 | 设备 ID；缺省时回落 `X-Device-Id` |
+| `cursor` | string | 空 | 上一页返回的 `nextCursor`，空表示第一页 |
+| `limit` | int | 20 | 每页条数，最大 50；非法值按 20 处理 |
 
 **响应 200**
 
@@ -216,29 +217,39 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
   "code": "OK",
   "message": "ok",
   "data": {
-    "page": 1,
-    "pageSize": 10,
-    "total": 27,
     "items": [
       {
-        "storyId": "aB3dK9mQ2xY7",
-        "level": 2,
-        "levelName": "开始失控",
+        "storyId": "aB3dK9mQ2xY7abcdefghij",
         "tier": 1,
         "digitCount": 12,
+        "digits": [233, 7, 404, 88, 999, 12, 520, 0, 666, 301, 42, 888],
+        "level": 2,
+        "levelName": "开始失控",
         "absurdValue": 42,
         "excerpt": "那天 233 号楼的电梯在 7 点整……",
         "chars": 612,
         "createdAt": "2026-12-24T10:00:12+08:00"
       }
-    ]
+    ],
+    "nextCursor": "MTIz",
+    "stats": {
+      "totalShakes": 6,
+      "totalGenerations": 3,
+      "maxLevel": 2,
+      "topDigit": { "value": 233, "count": 7 }
+    }
   }
 }
 ```
 
 - 仅返回成功记录（`status = success`）
-- `excerpt`：正文前 60 字，不返回全文
-- 无记录时 `items` 为空数组，`total` 为 0，不返回错误
+- `excerpt`：正文前 60 字，不返回全文；`digits`：本次数字串，顺序即展示顺序
+- `nextCursor`：不透明游标，没有更多数据时为 `null`；游标非法 → `400 INVALID_CURSOR`
+- `stats.totalShakes`：`devices.total_shakes`（仅在成功生成时累加，只摇不生成不计入）
+- `stats.totalGenerations`：该设备成功生成记录数
+- `stats.maxLevel`：成功记录中的最高等级，无记录为 0
+- `stats.topDigit`：该设备全部成功记录中展开后出现次数最多的数字，次数降序、数值升序取第一条；无记录为 `null`
+- 无记录时 `items` 为空数组、`nextCursor` 为 `null`，不返回错误
 
 ---
 
@@ -266,7 +277,12 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
     "story": "那天 233 号楼的电梯在 7 点整……",
     "chars": 612,
     "coverage": 1,
-    "createdAt": "2026-12-24T10:00:12+08:00"
+    "createdAt": "2026-12-24T10:00:12+08:00",
+    "segments": [
+      { "type": "text", "text": "那天 " },
+      { "type": "num", "text": "233" },
+      { "type": "text", "text": " 号楼的电梯在 7 点整……" }
+    ]
   }
 }
 ```
@@ -280,13 +296,21 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 
 ---
 
-## 6. GET /api/share
+## 6. 分享
 
-返回可直接复制的分享文案与分享链接。
+分享图由前端用 html-to-image 生成，服务端不渲染图片、不存储图片；`shareId` 直接复用故事 ID（`generations.public_id`），不额外建表。
+
+### 6.1 POST /api/share
+
+生成分享文案与站内链接。只读，不产生新记录、不消耗配额。
 
 **请求头**：`X-Device-Id`
 
-**查询参数**：`storyId`（必填，对外故事 ID）
+**请求体**
+
+```json
+{ "storyId": "aB3dK9mQ2xY7abcdefghij" }
+```
 
 **响应 200**
 
@@ -295,18 +319,55 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
   "code": "OK",
   "message": "ok",
   "data": {
-    "storyId": "aB3dK9mQ2xY7",
+    "shareId": "aB3dK9mQ2xY7abcdefghij",
+    "storyId": "aB3dK9mQ2xY7abcdefghij",
     "title": "就离谱 · L2 开始失控",
-    "text": "摇出 12 个数字，得到一段 L2 的故事：那天 233 号楼的电梯在 7 点整……",
-    "url": "/story/aB3dK9mQ2xY7",
+    "text": "摇出 12 个数字，得到一段 L2「开始失控」的故事：那天 233 号楼的电梯……",
+    "url": "/#/s/aB3dK9mQ2xY7abcdefghij",
     "absurdValue": 42
   }
 }
 ```
 
-- 只读接口，不产生新记录、不消耗配额
-- `url` 为站内相对路径，前端自行拼上站点域名
-- 故事不存在 → `404 STORY_NOT_FOUND`；非本人设备 → `403 STORY_FORBIDDEN`
+- 同一 `storyId` 重复调用结果一致（幂等）
+- 故事不存在 → `404 STORY_NOT_FOUND`；非本人设备 → `403 STORY_FORBIDDEN`；请求体缺失/非法 → `400 INVALID_REQUEST`
+- `url` 为站内相对路径（hash 路由），前端自行拼上站点域名
+
+### 6.2 GET /api/share/:shareId
+
+公开读取分享数据，**不校验设备归属**：分享链接可被任何人打开。
+
+**路径参数**：`shareId` = 故事 ID
+
+**响应 200**
+
+```json
+{
+  "code": "OK",
+  "message": "ok",
+  "data": {
+    "shareId": "aB3dK9mQ2xY7abcdefghij",
+    "storyId": "aB3dK9mQ2xY7abcdefghij",
+    "tier": 1,
+    "digitCount": 12,
+    "digits": [233, 7, 404],
+    "level": 2,
+    "levelName": "开始失控",
+    "absurdValue": 42,
+    "story": "那天 233 号楼的电梯在 7 点整……",
+    "chars": 612,
+    "createdAt": "2026-12-24T10:00:12+08:00",
+    "segments": [
+      { "type": "text", "text": "那天 " },
+      { "type": "num", "text": "233" },
+      { "type": "text", "text": " 号楼的电梯在 7 点整……" }
+    ]
+  }
+}
+```
+
+- 故事不存在 → `404 STORY_NOT_FOUND`
+- 失败流水没有正文，对外一律按不存在处理
 
 ---
 
@@ -322,6 +383,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `GENERATION_IN_PROGRESS` | 409 | 该设备已有生成中的请求 | 否 |
 | `STORY_NOT_FOUND` | 404 | 故事不存在 | 否 |
 | `STORY_FORBIDDEN` | 403 | 故事不属于当前设备 | 否 |
+| `INVALID_CURSOR` | 400 | 历史分页游标非法 | 否 |
+| `INVALID_REQUEST` | 400 | 请求体缺失或格式非法 | 否 |
 | `UPSTREAM_ERROR` | 502 | DeepSeek 调用失败/超时/限流 | 否（已释放预占） |
 | `STREAM_ABORTED` | 499 | 客户端断开或上游流截断 | 否（已释放预占） |
 | `CONTENT_INVALID` | 502 | 覆盖率不足、超长、含违规数值表达 | 否（已释放预占） |

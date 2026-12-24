@@ -2,7 +2,7 @@
 
 选一个数字档位，摇一串数字，点「就离谱」，得到一段必须以这串数字为主角的荒诞小故事。
 
-- 前端 `apps/web`：Vite + React + TypeScript + Tailwind
+- 前端 `apps/web`：Vite + React + TypeScript + Tailwind，结果卡片用 `html-to-image` 前端出图
 - 后端 `apps/api`：Go 1.23 + Gin + GORM + MySQL 8 + Redis 7，`net/http` 流式调用 DeepSeek（`stream=true`），SSE 回推前端
 - 规格文档 `docs/`：产品边界、接口契约、提示词规格、数据库结构
 
@@ -11,11 +11,11 @@
 ```
 jiulipu/
 ├── apps/
-│   ├── api/              # Go 后端（阶段 1：配置、MySQL/Redis、/health、/api/quota）
-│   └── web/              # React 前端：三档摇号 + SSE 流式故事
+│   ├── api/              # Go 后端：配额、SSE 生成、历史、分享
+│   └── web/              # React 前端：首页摇号/流式故事、结果卡片、历史页、分享页
 ├── docs/
 │   ├── SPEC.md           # 产品规格：边界、交互、三档数字、L1–L3、限额
-│   ├── API_CONTRACT.md   # 接口契约：6 个端点与 SSE 事件、错误码
+│   ├── API_CONTRACT.md   # 接口契约：8 个端点与 SSE 事件、错误码
 │   ├── PROMPT_SPEC.md    # 提示词规格：约束、档位与等级指令、few-shot、拼接规则
 │   └── SCHEMA.sql        # 建表语句：devices、generations、daily_usage
 ├── .env.example          # 环境变量样例
@@ -81,6 +81,8 @@ pnpm --filter web build           # tsc --noEmit && vite build
 - 后端地址默认 `http://localhost:3001`，需要改时在 `apps/web/.env` 写 `VITE_API_BASE`。
 - 后端 `CORS_ORIGIN` 必须包含 `http://localhost:5173`，否则浏览器会拦掉所有请求。
 - 设备 ID 首次进入生成并存 `localStorage`（key：`jiulipu.deviceKey`，UUID v4），刷新不变。
+- 页内路由走 hash：`#/`（首页）、`#/history`（历史）、`#/s/<shareId>`（分享页）。
+- 结果卡片用 `html-to-image` 在浏览器里导出 1080×1440 PNG，服务端不渲染、不存储图片。
 
 ## 阶段进度
 
@@ -90,9 +92,10 @@ pnpm --filter web build           # tsc --noEmit && vite build
 | 1 | 后端骨架：配置、DB/Redis 连接、`/health`、`/api/quota` | 已完成 |
 | 2 | 配额：Redis Lua 预占与失败回滚 | 已完成 |
 | 3 | 提示词拼装与 DeepSeek 流式生成、`/api/story/stream` SSE | 已完成 |
-| 4 | 历史与分享：`/api/history`、`/api/story/:id`、`/api/share` | 待开始 |
+| 4 | 历史与分享：`/api/history`、`/api/story/:id`、`/api/share` | 已完成 |
 | 5 | 前端首页：三档数字生成、摇号交互、流式故事渲染 | 已完成 |
-| 6 | 联调、E2E 验收、限额与失败不扣次数验证 | 待开始 |
+| 6 | 结果卡片与历史页：`html-to-image` 出图、保存 PNG、累计统计、分享页 | 已完成 |
+| 7 | 联调、E2E 验收、限额与失败不扣次数验证 | 待开始 |
 
 ## 文档
 

@@ -66,11 +66,15 @@ func main() {
 
 	quotaService := service.NewQuotaService(db, redisClient, cfg.DailyLimit)
 	storyService := service.NewStoryService(db, redisClient, generator, cfg.DailyLimit)
+	historyService := service.NewHistoryService(db)
+	archiveService := service.NewArchiveService(db)
 
 	router := api.NewRouter(api.Deps{
-		Config: cfg,
-		Quota:  quotaService,
-		Story:  storyService,
+		Config:  cfg,
+		Quota:   quotaService,
+		Story:   storyService,
+		History: historyService,
+		Archive: archiveService,
 		Health: api.HealthProbe{
 			DB:             db,
 			Redis:          redisClient,

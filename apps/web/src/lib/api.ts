@@ -1,4 +1,14 @@
-import type { DoneEvent, MetaEvent, QuotaData, StoryErrorEvent, Tier } from '../types'
+import type {
+  DoneEvent,
+  HistoryPage,
+  MetaEvent,
+  QuotaData,
+  ShareData,
+  ShareLink,
+  StoryDetail,
+  StoryErrorEvent,
+  Tier,
+} from '../types'
 
 const DEFAULT_API_BASE = 'http://localhost:3001'
 
@@ -64,9 +74,7 @@ export interface StreamStoryOptions {
 interface SseBlock {
   event: string
   data: string
-}
-
-function parseBlock(block: string): SseBlock | null {
+}function parseBlock(block: string): SseBlock | null {
   let event = 'message'
   const dataLines: string[] = []
 
@@ -178,4 +186,53 @@ export async function streamStory(options: StreamStoryOptions): Promise<DoneEven
     throw new ApiError(499, 'STREAM_ABORTED', '连接中断了，请重试')
   }
   return state.done
+}
+
+/** GET /api/history：当前设备的历史记录与累计统计；cursor 为空表示第一页。 */
+export async function fetchHistory(
+  deviceKey: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<HistoryPage> {
+  const params = new URLSearchParams({ deviceKey })
+  if (cursor !== null) {
+    params.set('cursor', cursor)
+  }
+  const response = await fetch(`${apiBase}/api/history?${params.toString()}`, {
+    headers: { 'X-Device-Id': deviceKey },
+    signal,
+  })
+  return readEnvelope<HistoryPage>(response)
+}
+
+/** GET /api/story/:id：按对外故事 ID 取完整故事。 */
+export async function fetchStory(
+  deviceKey: string,
+  storyId: string,
+  signal?: AbortSignal,
+): Promise<StoryDetail> {
+  const response = await fetch(`${apiBase}/api/story/${encodeURIComponent(storyId)}`, {
+    headers: { 'X-Device-Id': deviceKey },
+    signal,
+  })
+  return readEnvelope<StoryDetail>(response)
+}
+
+/** POST /api/share：生成分享文案；shareId 复用故事 ID，重复调用结果一致。 */
+export async function createShare(deviceKey: string, storyId: string): Promise<ShareLink> {
+  const response = await fetch(`${apiBase}/api/share`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Device-Id': deviceKey,
+    },
+    body: JSON.stringify({ storyId }),
+  })
+  return readEnvelope<ShareLink>(response)
+}
+
+/** GET /api/share/:shareId：公开读取分享数据，不需要设备身份。 */
+export async function fetchShare(shareId: string, signal?: AbortSignal): Promise<ShareData> {
+  const response = await fetch(`${apiBase}/api/share/${encodeURIComponent(shareId)}`, { signal })
+  return readEnvelope<ShareData>(response)
 }

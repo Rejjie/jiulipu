@@ -19,10 +19,12 @@ const RequestIDHeader = "X-Request-Id"
 
 // Deps 路由依赖集合。
 type Deps struct {
-	Config config.Config
-	Quota  *service.QuotaService
-	Story  *service.StoryService
-	Health HealthProbe
+	Config  config.Config
+	Quota   *service.QuotaService
+	Story   *service.StoryService
+	History *service.HistoryService
+	Archive *service.ArchiveService
+	Health  HealthProbe
 }
 
 // NewRouter 注册路由与中间件。
@@ -35,6 +37,10 @@ func NewRouter(deps Deps) *gin.Engine {
 	apiGroup := router.Group("/api")
 	apiGroup.GET("/quota", QuotaHandler(deps.Quota))
 	apiGroup.POST("/story/stream", StoryStreamHandler(deps.Story))
+	apiGroup.GET("/history", HistoryHandler(deps.History))
+	apiGroup.GET("/story/:id", StoryDetailHandler(deps.Archive))
+	apiGroup.POST("/share", CreateShareHandler(deps.Archive))
+	apiGroup.GET("/share/:shareId", ShareHandler(deps.Archive))
 
 	return router
 }
