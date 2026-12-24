@@ -8,7 +8,7 @@ import (
 )
 
 // DigitsPerStory 每篇故事固定的数字个数，见 docs/PROMPT_SPEC.md。
-const DigitsPerStory = 10
+const DigitsPerStory = 7
 
 // 数字取值范围，与 docs/数字串生成故事.md 的 Agent 调度指令保持一致。
 const (

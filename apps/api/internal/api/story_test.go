@@ -27,9 +27,9 @@ func TestStoryStreamRequestValidation(t *testing.T) {
 	}{
 		{name: "缺设备标识", body: validStreamBody, wantStatus: http.StatusBadRequest, wantCode: CodeInvalidDeviceID},
 		{name: "设备标识超长", body: validStreamBody, deviceID: strings.Repeat("a", 37), wantStatus: http.StatusBadRequest, wantCode: CodeInvalidDeviceID},
-		{name: "数字数量不符", body: `{"digits":[1,2,3,4,5,6,7,8,9]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
-		{name: "数字重复", body: `{"digits":[1,2,3,4,5,6,7,8,9,9]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsDuplicate},
-		{name: "数字越界", body: `{"digits":[1,2,3,4,5,6,7,8,9,1000]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
+		{name: "数字数量不符", body: `{"digits":[1,2,3,4,5,6]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
+		{name: "数字重复", body: `{"digits":[1,2,3,4,5,6,6]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsDuplicate},
+		{name: "数字越界", body: `{"digits":[1,2,3,4,5,6,1000]}`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
 		{name: "deviceKey 别名生效", body: `{"deviceKey":"body-device","numbers":[1,2,3]}`, wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
 		{name: "请求体非法", body: `not-json`, deviceID: "device-test", wantStatus: http.StatusBadRequest, wantCode: CodeDigitsInvalid},
 	}

@@ -14,7 +14,7 @@ jiulipu/
 │   ├── api/              # Go 后端：SSE 生成、历史、分享
 │   └── web/              # React 前端：首页摇号/流式故事、结果卡片、历史页、分享页
 ├── docs/
-│   ├── SPEC.md           # 产品规格：边界、交互、固定 10 位数字、限额
+│   ├── SPEC.md           # 产品规格：边界、交互、固定 7 位数字、限额
 │   ├── API_CONTRACT.md   # 接口契约：8 个端点与 SSE 事件、错误码
 │   ├── PROMPT_SPEC.md    # 提示词规格 v5：数字强制叙事引擎、参数、正文校验规则
 │   └── SCHEMA.sql        # 建表语句：devices、generations

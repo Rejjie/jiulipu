@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-func TestValidateNumbersAcceptsTenUniqueInRange(t *testing.T) {
+func TestValidateNumbersAcceptsUniqueInRange(t *testing.T) {
 	if err := ValidateNumbers(testNumbers); err != nil {
 		t.Fatalf("合法数字串不应报错: %v", err)
 	}
-	if err := ValidateNumbers([]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 120}); err != nil {
+	if err := ValidateNumbers([]int{1, 2, 3, 4, 5, 6, 120}); err != nil {
 		t.Fatalf("端点值 1 与 120 应合法: %v", err)
 	}
 }
@@ -21,7 +21,7 @@ func TestValidateNumbersRejectsCount(t *testing.T) {
 }
 
 func TestValidateNumbersRejectsDuplicate(t *testing.T) {
-	numbers := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 9}
+	numbers := []int{1, 2, 3, 4, 5, 6, 6}
 	if err := ValidateNumbers(numbers); !errors.Is(err, ErrDigitsDuplicate) {
 		t.Fatalf("重复数字应返回 ErrDigitsDuplicate，实际 %v", err)
 	}
@@ -29,7 +29,7 @@ func TestValidateNumbersRejectsDuplicate(t *testing.T) {
 
 func TestValidateNumbersRejectsOutOfRange(t *testing.T) {
 	for _, value := range []int{0, 121, -1, 999} {
-		numbers := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, value}
+		numbers := []int{1, 2, 3, 4, 5, 6, value}
 		if err := ValidateNumbers(numbers); !errors.Is(err, ErrDigitRange) {
 			t.Fatalf("%d 应被判定越界，实际 %v", value, err)
 		}

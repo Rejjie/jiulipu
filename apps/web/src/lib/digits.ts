@@ -1,5 +1,5 @@
 /** 每篇故事固定的数字个数，与后端 services.DigitsPerStory 保持一致。 */
-export const DIGITS_PER_STORY = 10
+export const DIGITS_PER_STORY = 7
 
 /**
  * 梗数字池：全部落在 1–120 区间，命中后由故事引擎绑定成动作。

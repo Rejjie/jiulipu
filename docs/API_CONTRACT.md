@@ -285,7 +285,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
     "shareId": "aB3dK9mQ2xY7abcdefghij",
     "storyId": "aB3dK9mQ2xY7abcdefghij",
     "title": "就离谱 · 数字瞎编机",
-    "text": "摇出 10 个数字，得到一段「数字瞎编机」的故事：那天 233 号楼的电梯……",
+    "text": "摇出 7 个数字，得到一段「数字瞎编机」的故事：那天 233 号楼的电梯……",
     "url": "/#/s/aB3dK9mQ2xY7abcdefghij"
   }
 }
