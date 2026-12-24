@@ -184,28 +184,12 @@ export function ResultCard({ data, cardRef, scaleToFit = true }: ResultCardProps
       </div>
 
       <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span
-            style={{
-              fontSize: 15,
-              fontWeight: 600,
-              padding: '6px 14px',
-              borderRadius: 999,
-              background: COLORS.acid,
-              color: COLORS.ink,
-              letterSpacing: 1,
-            }}
-          >
-            {data.digits.length} 个数字
-          </span>
-          <span style={{ fontSize: 13, color: COLORS.muted }}>
-            就离谱 · {data.story.length} 字
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ fontSize: 13, letterSpacing: 1, color: COLORS.muted }}>{data.story.length} 字</span>
+          <span style={{ fontSize: 12, letterSpacing: 1, color: COLORS.faint }}>
+            AI 生成 · 纯属虚构 · 仅供娱乐
           </span>
         </div>
-
-        <p style={{ margin: '18px 0 0', fontSize: 13, letterSpacing: 1, color: COLORS.faint }}>
-          AI 生成 · 纯属虚构 · 仅供娱乐
-        </p>
 
         <div
           style={{

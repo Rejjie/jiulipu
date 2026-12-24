@@ -173,7 +173,7 @@ func InsertDigits(beats []string, numbers []int) string {
 			// 没写 ※ 的兜底：把数字补在句末标点之前，避免数字悬在句号外面。
 			runes := []rune(text)
 			cut := len(runes)
-			for cut > 0 && strings.ContainsRune("。！？，、；：", runes[cut-1]) {
+			for cut > 0 && strings.ContainsRune("。！？，、；：”’」』）", runes[cut-1]) {
 				cut--
 			}
 			b.WriteString(string(runes[:cut]))

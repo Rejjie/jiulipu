@@ -8,7 +8,7 @@ import (
 // 正文长度按去掉占位符后的可读文本计算，见 docs/数字串生成故事.md 的【长度】。
 const (
 	// StoryMinRunes 故事最短字符数。
-	StoryMinRunes = 180
+	StoryMinRunes = 100
 	// StoryMaxRunes 故事最长字符数。
 	// 文档给的参考区间是 180–260，但 10 个数字位天然要写 300 字上下；反复重写只为压长度
 	// 会把占位符写丢，得不偿失，这里只做防失控的兜底（420），提示词仍以 200–260 为目标。
@@ -60,7 +60,7 @@ func (c StoryCheck) Salvageable() bool {
 		c.Coverage >= 1.0 &&
 		len(c.Extra) == 0 &&
 		c.EndingOK && c.ExplainOK &&
-		c.Chars >= 150 && c.Chars <= salvageMaxRunes &&
+		c.Chars >= 100 && c.Chars <= salvageMaxRunes &&
 		// 句数只影响节奏，不该让用户看不到故事：只要不是空内容就允许降级采用。
 		c.Sentences >= 1 && c.Sentences <= salvageMaxSentences
 }
@@ -123,12 +123,21 @@ func CheckStory(payload StoryPayload, numbers []int, expectedEnding string) Stor
 	// 位数够就直接注入，模型不会写错顺序、也不会漏掉数字。
 	check.Slots = BeatSlots(payload.Beats)
 	check.Coverage = coverageOf(check.Slots, len(numbers))
-	check.SequenceOK = check.Slots == len(numbers)
+	// 每条 beat 必须自带一个 ※：不写 ※ 就只能把数字硬塞到句末，读起来像错字，
+	// 所以这里恢复成硬约束，宁可重试一次也不交付悬空数字。
+	check.SequenceOK = len(payload.Beats) == len(numbers)
 	if !check.SequenceOK {
-		check.Issues = append(check.Issues, issuef("正文有 %d 个数字位，要求恰好 %d 个：beats 需要 %d 条，每条一个 ※", check.Slots, len(numbers), len(numbers)))
+		check.Issues = append(check.Issues, issuef("beats 有 %d 条，要求恰好 %d 条", len(payload.Beats), len(numbers)))
 	}
-	if len(payload.Beats) != len(numbers) {
-		check.Issues = append(check.Issues, issuef("beats 有 %d 条，建议正好 %d 条", len(payload.Beats), len(numbers)))
+	for index, beat := range payload.Beats {
+		if markers := CountPlaceholders(beat); markers != 1 {
+			check.SequenceOK = false
+			check.Issues = append(check.Issues, issuef("第 %d 条 beat 有 %d 个 ※，要求恰好 1 个（数字必须落在量词前）", index+1, markers))
+		}
+	}
+	if check.Slots != len(numbers) {
+		check.SequenceOK = false
+		check.Issues = append(check.Issues, issuef("数字位有 %d 个，要求恰好 %d 个", check.Slots, len(numbers)))
 	}
 	if len(check.Extra) > 0 {
 		check.Issues = append(check.Issues, issuef("正文出现了阿拉伯数字 %s：数字由系统注入，正文里一个都不许写", joinNumbers(check.Extra)))
