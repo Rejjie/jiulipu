@@ -236,13 +236,16 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	coverage = check.Coverage
 	sess.logCheckIssues(check, 0)
 	// 记录当前最优版本：重试以它为基础做最小修改，避免整篇重抽导致“打地鼠”。
-	best := storyCandidate{payload: payload, check: check}
+	best := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
+	if best.check.Valid() && !best.flavor.Clean() {
+		slog.Info("正文通过校验但 AI 味偏重", "generationId", sess.publicID, "score", best.flavor.Score, "issues", best.flavor.Issues)
+	}
 	candidates := []storyCandidate{best}
 	// 不合格时在同一请求内向上游非流式重试，最多 maxGenerateRetries 次。
 	// 重试时把上一版正文与具体缺陷一起回灌，只要求改坏掉的那一处。
-	for attempt := 1; attempt <= maxGenerateRetries && !best.check.Valid(); attempt++ {
+	for attempt := 1; attempt <= maxGenerateRetries && (!best.check.Valid() || !best.flavor.Clean()); attempt++ {
 		retryRequest := sess.generatorRequest
-		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers))
+		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers), best.flavor.Issues)
 		retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
 		if retryErr != nil {
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
@@ -250,9 +253,9 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
 		coverage = check.Coverage
 		sess.logCheckIssues(check, attempt)
-		candidate := storyCandidate{payload: payload, check: check}
+		candidate := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
 		candidates = append(candidates, candidate)
-		if check.Penalty() < best.check.Penalty() {
+		if candidate.better(best) {
 			best = candidate
 		}
 	}
@@ -272,7 +275,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 			patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
 			if patchedCheck.Valid() || patchedCheck.Salvageable() {
 				slog.Warn("确定性修复正文结构", "generationId", sess.publicID, "chars", patchedCheck.Chars)
-				best = storyCandidate{payload: patched, check: patchedCheck}
+				best = storyCandidate{payload: patched, check: patchedCheck, flavor: services.AnalyzeFlavor(patched.Story)}
 				break
 			}
 		}
@@ -339,6 +342,18 @@ func (sess *StorySession) logCheckIssues(check services.StoryCheck, attempt int)
 type storyCandidate struct {
 	payload services.StoryPayload
 	check   services.StoryCheck
+	flavor  services.FlavorReport
+}
+
+// better 判断候选版本是否更值得交付：先看是否合格，再看 AI 味评分。
+func (c storyCandidate) better(other storyCandidate) bool {
+	if c.check.Valid() != other.check.Valid() {
+		return c.check.Valid()
+	}
+	if c.check.Penalty() != other.check.Penalty() {
+		return c.check.Penalty() < other.check.Penalty()
+	}
+	return c.flavor.Score < other.flavor.Score
 }
 
 func (c storyCandidate) text() string {
@@ -373,7 +388,7 @@ func (m *markerInjector) feed(text string) string {
 // correctiveUserPrompt 把上一版正文与具体缺陷一起回灌，要求只改坏掉的地方。
 // 整篇重写等于重新掷骰，已合格的约束会在下一版崩掉；长度缺陷换算成“删/补一个分句”，
 // 因为模型对字数的估算极不稳定，直接抛区间只会超长与过短来回震荡。
-func correctiveUserPrompt(base string, check services.StoryCheck, previous string, expected int) string {
+func correctiveUserPrompt(base string, check services.StoryCheck, previous string, expected int, flavorIssues []string) string {
 	var b strings.Builder
 	b.WriteString(base)
 	b.WriteString("\n\n【上一版正文】在它基础上做最小修改，除下面列出的问题外其余句子一字不动，不要整篇重写：\n")
@@ -413,6 +428,13 @@ func correctiveUserPrompt(base string, check services.StoryCheck, previous strin
 	}
 	if check.Sentences < services.StoryMinSentences {
 		fmt.Fprintf(&b, "上一版只有 %d 句，被写成了一个超长句：在原来的句号处断成 5-6 句，不要改写内容；", check.Sentences)
+	}
+	if len(flavorIssues) > 0 {
+		b.WriteString("\n\n【去 AI 味】上一版格式已经合格，但读起来像模板，请只改这些地方，结构不要动：")
+		for _, issue := range flavorIssues {
+			b.WriteString(issue)
+			b.WriteString("；")
+		}
 	}
 	fmt.Fprintf(&b, "输出仍是合法 JSON，beats 必须正好 %d 条、每条一个 ※，其余内容只改上面提到的地方，正文不许出现任何数字。", expected)
 	return b.String()

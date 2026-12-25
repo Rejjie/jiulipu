@@ -89,6 +89,28 @@ var storyStyles = []string{
 	"说明书反差",
 }
 
+// storyStyleWeights 文风权重：说明书写多了会腻，概率压到最低。
+var storyStyleWeights = []int{4, 3, 2}
+
+// pickStyle 按权重抽文风；r 为 nil 时使用全局随机源。
+func pickStyle(r *rand.Rand) string {
+	total := 0
+	for _, weight := range storyStyleWeights {
+		total += weight
+	}
+	point := rand.Intn(total)
+	if r != nil {
+		point = r.Intn(total)
+	}
+	for index, weight := range storyStyleWeights {
+		if point < weight {
+			return storyStyles[index]
+		}
+		point -= weight
+	}
+	return storyStyles[len(storyStyles)-1]
+}
+
 // styleDirectives 每种文风的笔法指令（40-60 字），带两条硬指标，避免写成四不像。
 var styleDirectives = map[string]string{
 	"无厘头港片": "笔法：周星驰式一本正经地胡说。人物对荒诞的反应要像在办手续，答非所问、逻辑错位，打死不解释。硬指标：至少2处答非所问；全篇不许点破荒诞。",
@@ -141,7 +163,7 @@ func PickStoryParams(r *rand.Rand) StoryParams {
 		Twist:       storyTwists[r.Intn(len(storyTwists))],
 		Ending:      storyEndings[r.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[r.Intn(len(storyMemeDensities))],
-		Style:       storyStyles[r.Intn(len(storyStyles))],
+		Style:       pickStyle(r),
 		NPC:         storyNPCs[r.Intn(len(storyNPCs))],
 		Props:       pickProps(r),
 		Opening:     storyOpenings[r.Intn(len(storyOpenings))],
@@ -155,7 +177,7 @@ func PickRandomStoryParams() StoryParams {
 		Twist:       storyTwists[rand.Intn(len(storyTwists))],
 		Ending:      storyEndings[rand.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[rand.Intn(len(storyMemeDensities))],
-		Style:       storyStyles[rand.Intn(len(storyStyles))],
+		Style:       pickStyle(nil),
 		NPC:         storyNPCs[rand.Intn(len(storyNPCs))],
 		Props:       pickProps(nil),
 		Opening:     storyOpenings[rand.Intn(len(storyOpenings))],
