@@ -243,16 +243,28 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	}
 	candidates := []storyCandidate{best}
 	// 不合格时在同一请求内向上游非流式重试，最多 maxGenerateRetries 次。
-	// 重试时把上一版正文与具体缺陷一起回灌，只要求改坏掉的那一处。
+	// 只缺一条 beat 的 ※ 时改写那一拍；其余缺陷才整篇回灌、只要求改坏掉的那一处。
 	for attempt := 1; attempt <= maxGenerateRetries && (!best.check.Valid() || !best.flavor.Clean()); attempt++ {
-		retryRequest := sess.generatorRequest
-		retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers), best.flavor.Issues)
-		retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
-		if retryErr != nil {
-			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
+		var payload services.StoryPayload
+		var check services.StoryCheck
+		rewritten := false
+		if index := services.SingleMissingMarkerIndex(best.payload.Beats, len(sess.req.Numbers)); index >= 0 && onlyMarkerIssues(best.check) {
+			patched, patchedCheck, used, retryErr := sess.rewriteBeat(ctx, best.payload, index)
+			if retryErr != nil {
+				return StoryResult{}, sess.streamFailure(ctx, retryErr, best.check.Coverage, startedAt)
+			}
+			payload, check, rewritten = patched, patchedCheck, used
 		}
-		payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
-		payload, check = sess.patchMissingMarker(payload, check)
+		if !rewritten {
+			retryRequest := sess.generatorRequest
+			retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers), best.flavor.Issues)
+			retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
+			if retryErr != nil {
+				return StoryResult{}, sess.streamFailure(ctx, retryErr, best.check.Coverage, startedAt)
+			}
+			payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
+			payload, check = sess.patchMissingMarker(payload, check)
+		}
 		coverage = check.Coverage
 		sess.logCheckIssues(check, attempt)
 		candidate := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
@@ -347,6 +359,57 @@ func (sess *StorySession) patchMissingMarker(payload services.StoryPayload, chec
 		"valid", patchedCheck.Valid(),
 	)
 	return patched, patchedCheck
+}
+
+// onlyMarkerIssues 判断缺陷是否只剩“某条 beat 的 ※ 数量不对”——只有这种才适合单拍重写。
+func onlyMarkerIssues(check services.StoryCheck) bool {
+	if len(check.Issues) == 0 {
+		return false
+	}
+	for _, issue := range check.Issues {
+		if !strings.Contains(issue, "个 ※") {
+			return false
+		}
+	}
+	return true
+}
+
+// rewriteBeat 只让模型重写漏写 ※ 的那一拍，其余六拍原样保留。
+// 整篇回灌时模型会把同一处缺陷照抄回来，单拍改写的输出更短、命中率更高。
+// used 为 false 表示这次改写不可用（模型没给出合规的单拍），调用方退回整篇重试。
+func (sess *StorySession) rewriteBeat(ctx context.Context, payload services.StoryPayload, index int) (services.StoryPayload, services.StoryCheck, bool, error) {
+	req := sess.generatorRequest
+	req.SystemPrompt = services.BuildBeatRepairSystemPrompt()
+	req.UserPrompt = services.BuildBeatRepairUserMessage(payload.Beats, index)
+	raw, err := sess.svc.generator.Generate(ctx, req)
+	if err != nil {
+		return payload, services.StoryCheck{}, false, err
+	}
+	beat, err := services.ParseBeatRepair(raw)
+	if err != nil {
+		slog.Warn("单拍重写解析失败，退回整篇重试", "generationId", sess.publicID, "error", err)
+		return payload, services.StoryCheck{}, false, nil
+	}
+	if services.CountPlaceholders(beat) != 1 {
+		slog.Warn("单拍重写的 ※ 数量不对，退回整篇重试",
+			"generationId", sess.publicID,
+			"markers", services.CountPlaceholders(beat),
+		)
+		return payload, services.StoryCheck{}, false, nil
+	}
+	patched := payload
+	patched.Beats = make([]string, len(payload.Beats))
+	copy(patched.Beats, payload.Beats)
+	patched.Beats[index] = beat
+	patched.Story = services.JoinBeats(patched.Beats)
+	patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
+	slog.Info("单拍重写补上数字位",
+		"generationId", sess.publicID,
+		"beat", index+1,
+		"chars", patchedCheck.Chars,
+		"valid", patchedCheck.Valid(),
+	)
+	return patched, patchedCheck, true, nil
 }
 
 // logCheckIssues 记录未通过的校验缺陷，便于按提示词变量回溯内容质量问题。

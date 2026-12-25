@@ -3,6 +3,7 @@ package services
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 )
 
 // BasePrompt 数字强制叙事引擎的系统提示词。
@@ -249,4 +250,38 @@ func BuildPrompt(numbers []int, params StoryParams) string {
 		return ""
 	}
 	return BuildSystemPrompt() + "\n\n" + user
+}
+
+// beatRepairSystemPrompt 单拍重写的系统提示词：只补一个数字位，其余六拍一个字都不许动。
+const beatRepairSystemPrompt = `你是“数字强制叙事引擎”的修补工。用户会给你一段七拍故事，其中有一拍漏了数字占位符 ※。你只重写这一拍，其余六拍一个字都不要动。
+
+硬要求：
+1. 只返回 JSON：{"beat":"重写后的那一拍"}，不要任何其他字段，不要 Markdown。
+2. 重写后的一拍恰好 1 个 ※，18-26 个字（标点也算），末尾自带逗号或句号。
+3. ※ 必须夹在文字中间、紧贴量词或名词（※块钱、※层楼、※岁的修表匠），不许出现在句首，也不许孤零零挂在句尾。
+4. 不许写阿拉伯数字，也不许用中文数字写具体数量（不要“两把”“三块”）。
+5. 保留原句的人物、动作与意思，只把某个物件或数量换成能接住任意数字的位置，数字落进去人物处境就要变。`
+
+// BuildBeatRepairSystemPrompt 返回单拍重写的系统提示词。
+func BuildBeatRepairSystemPrompt() string {
+	return beatRepairSystemPrompt
+}
+
+// BuildBeatRepairUserMessage 拼装单拍重写的 user 段：给出全篇上下文与要重写的拍号，
+// 让模型知道前后接什么，避免重写出来的一拍与邻居断掉。
+func BuildBeatRepairUserMessage(beats []string, index int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "【全篇】共 %d 拍，第 %d 拍漏了 ※，需要你只重写这一拍：\n", len(beats), index+1)
+	for i, beat := range beats {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(beat))
+	}
+	fmt.Fprintf(&b, "\n【要重写的一拍】第 %d 拍：%s\n", index+1, strings.TrimSpace(beats[index]))
+	if index > 0 {
+		fmt.Fprintf(&b, "【上一拍】%s\n", strings.TrimSpace(beats[index-1]))
+	}
+	if index+1 < len(beats) {
+		fmt.Fprintf(&b, "【下一拍】%s\n", strings.TrimSpace(beats[index+1]))
+	}
+	fmt.Fprintf(&b, "\n只重写第 %d 拍，输出 {\"beat\":\"...\"}，别返回其他内容。", index+1)
+	return b.String()
 }

@@ -65,6 +65,30 @@ func ParseStoryPayload(raw string) (StoryPayload, error) {
 	return payload, nil
 }
 
+// ParseBeatRepair 解析单拍重写的返回体，只认 beat 字段。
+func ParseBeatRepair(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	trimmed = strings.TrimPrefix(trimmed, "```json")
+	trimmed = strings.TrimPrefix(trimmed, "```")
+	trimmed = strings.TrimSuffix(trimmed, "```")
+	start := strings.Index(trimmed, "{")
+	end := strings.LastIndex(trimmed, "}")
+	if start < 0 || end <= start {
+		return "", fmt.Errorf("未找到 JSON 对象")
+	}
+	var payload struct {
+		Beat string `json:"beat"`
+	}
+	if err := json.Unmarshal([]byte(trimmed[start:end+1]), &payload); err != nil {
+		return "", fmt.Errorf("解析单拍 JSON 失败: %w", err)
+	}
+	beat := strings.TrimSpace(payload.Beat)
+	if beat == "" {
+		return "", fmt.Errorf("单拍重写返回空内容")
+	}
+	return beat, nil
+}
+
 // StripDigitMarkers 去掉【】包裹符号，保留数字本身，仅用于兼容历史数据。
 func StripDigitMarkers(story string) string {
 	replaced := strings.NewReplacer("【", "", "】", "").Replace(story)

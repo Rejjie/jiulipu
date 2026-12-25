@@ -142,26 +142,33 @@ var chineseNumeralPattern = regexp.MustCompile(`[一二三四五六七八九两]
 // 例如“这块地”→“这※块地”。不从任意量词前插入，避免把“条件”“时间”“位置”切坏。
 var numberReadyPattern = regexp.MustCompile(`(这|那|此|每)(斤|度|岁|双|层|分钟|块|个|条|张|根|把|盘|页|号|年|天|次|位|只|瓶|盒|包|碗|杯|间|家|份|件|串|袋|颗|片|滴|堆|排|辆|册|趟|届|顿|套|部|支|面|台)`)
 
+// SingleMissingMarkerIndex 返回唯一一条漏写 ※ 的 beat 下标；
+// 条数不对、缺多条、或某条写了不止一个 ※ 时返回 -1。
+func SingleMissingMarkerIndex(beats []string, expected int) int {
+	if expected == 0 || len(beats) != expected {
+		return -1
+	}
+	missing := -1
+	for index, beat := range beats {
+		switch CountPlaceholders(beat) {
+		case 0:
+			if missing >= 0 {
+				return -1
+			}
+			missing = index
+		case 1:
+		default:
+			return -1
+		}
+	}
+	return missing
+}
+
 // RepairSingleMissingMarker 只有一条 beat 漏写 ※（条数正确、其余每条各 1 个）时，
 // 在漏写那条的“指示词 + 量词”之间补一个 ※。找不到天然可接数字的落点就返回 false：
 // 补出“栏杆83”这种悬空数字比一次失败更难解释，宁可重摇。
 func RepairSingleMissingMarker(beats []string, expected int) ([]string, bool) {
-	if expected == 0 || len(beats) != expected {
-		return nil, false
-	}
-	missing := -1
-	for index, beat := range beats {
-		count := CountPlaceholders(beat)
-		if count > 1 {
-			return nil, false
-		}
-		if count == 0 {
-			if missing >= 0 {
-				return nil, false
-			}
-			missing = index
-		}
-	}
+	missing := SingleMissingMarkerIndex(beats, expected)
 	if missing < 0 {
 		return nil, false
 	}

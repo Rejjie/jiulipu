@@ -50,6 +50,28 @@ func TestBuildUserMessageCarriesStoryParams(t *testing.T) {
 	}
 }
 
+func TestBuildBeatRepairUserMessageNamesTargetBeat(t *testing.T) {
+	message := BuildBeatRepairUserMessage([]string{"开头一拍。", "缺位的这一拍。", "收尾一拍。"}, 1)
+	for _, keyword := range []string{"第 2 拍", "【上一拍】开头一拍。", "【下一拍】收尾一拍。", `{"beat"`} {
+		if !strings.Contains(message, keyword) {
+			t.Fatalf("单拍重写 user prompt 缺少 %q", keyword)
+		}
+	}
+}
+
+func TestParseBeatRepair(t *testing.T) {
+	beat, err := ParseBeatRepair("```json\n{\"beat\":\"他在※层楼底下等我。\"}\n```")
+	if err != nil {
+		t.Fatalf("解析单拍返回错误: %v", err)
+	}
+	if beat != "他在※层楼底下等我。" {
+		t.Fatalf("单拍内容 = %q", beat)
+	}
+	if _, err := ParseBeatRepair(`{"beat":"  "}`); err == nil {
+		t.Fatal("空 beat 应返回错误")
+	}
+}
+
 func TestBuildUserMessageRejectsInvalidNumbers(t *testing.T) {
 	params := PickStoryParams(rand.New(rand.NewSource(1)))
 	if _, err := BuildUserMessage([]int{8, 56}, params); err == nil {
