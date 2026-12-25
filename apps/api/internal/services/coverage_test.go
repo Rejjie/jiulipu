@@ -80,6 +80,26 @@ func TestRepairSingleMissingMarkerFillsQuantifier(t *testing.T) {
 	}
 }
 
+// 模型漏写 ※ 最常见的原因是那一拍把数字写成了中文，补位要把中文数字原地换成 ※。
+func TestRepairSingleMissingMarkerRewritesChineseNumeral(t *testing.T) {
+	beats := []string{
+		"我揣着※块钱去退租。",
+		"验到第二把，屋里所有人都改口了。",
+		"我算第※个。",
+		"我被划进※层的地下办公室。",
+		"牌号是※年前丢的。",
+		"殡葬师催我补交※度的体温。",
+		"押金还按※年压着。",
+	}
+	repaired, ok := RepairSingleMissingMarker(beats, len(beats))
+	if !ok {
+		t.Fatal("中文数字应能换成 ※ 补位")
+	}
+	if repaired[1] != "验到第※把，屋里所有人都改口了。" {
+		t.Fatalf("补位结果 = %q", repaired[1])
+	}
+}
+
 // 找不到“指示词 + 量词”这种天然落点时宁可判失败，也不补出悬空数字。
 func TestRepairSingleMissingMarkerSkipsUnsafeSpot(t *testing.T) {
 	beats := []string{"我揣着※块钱去退租。", "他说死过的租客都能报销。", "我算第※个。"}

@@ -233,6 +233,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	}
 
 	payload, check := parseAndCheck(raw, sess.req.Numbers, sess.storyParams.Ending)
+	payload, check = sess.patchMissingMarker(payload, check)
 	coverage = check.Coverage
 	sess.logCheckIssues(check, 0)
 	// 记录当前最优版本：重试以它为基础做最小修改，避免整篇重抽导致“打地鼠”。
@@ -251,6 +252,7 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 			return StoryResult{}, sess.streamFailure(ctx, retryErr, check.Coverage, startedAt)
 		}
 		payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
+		payload, check = sess.patchMissingMarker(payload, check)
 		coverage = check.Coverage
 		sess.logCheckIssues(check, attempt)
 		candidate := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
@@ -267,10 +269,6 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 				patched.Story = fixed
 				patched.Beats = []string{fixed}
 			} else if fixedBeats, ok := services.RepairExtraBeats(patched.Beats, len(sess.req.Numbers)); ok {
-				patched.Beats = fixedBeats
-				patched.Story = services.JoinBeats(fixedBeats)
-			} else if fixedBeats, ok := services.RepairSingleMissingMarker(patched.Beats, len(sess.req.Numbers)); ok {
-				// 只缺一条 beat 的 ※ 时补位：重试总会把同一个缺陷抄回来，确定性补位更划算。
 				patched.Beats = fixedBeats
 				patched.Story = services.JoinBeats(fixedBeats)
 			} else {
@@ -327,6 +325,28 @@ func parseAndCheck(raw string, numbers []int, ending string) (services.StoryPayl
 	// 先归一化再校验：多写的占位符/多余的 beat 由代码收敛，避免白白重试一次。
 	payload = services.NormalizePayload(payload, len(numbers))
 	return payload, services.CheckStory(payload, numbers, ending)
+}
+
+// patchMissingMarker 只缺一条 beat 的 ※ 时先补位再判定。
+// 这类缺陷重试时模型会照抄同一处，白白多花一次上游调用；补位是确定性的，直接省掉重试。
+func (sess *StorySession) patchMissingMarker(payload services.StoryPayload, check services.StoryCheck) (services.StoryPayload, services.StoryCheck) {
+	if check.Valid() {
+		return payload, check
+	}
+	fixedBeats, ok := services.RepairSingleMissingMarker(payload.Beats, len(sess.req.Numbers))
+	if !ok {
+		return payload, check
+	}
+	patched := payload
+	patched.Beats = fixedBeats
+	patched.Story = services.JoinBeats(fixedBeats)
+	patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
+	slog.Info("补位单条缺失的 ※",
+		"generationId", sess.publicID,
+		"chars", patchedCheck.Chars,
+		"valid", patchedCheck.Valid(),
+	)
+	return patched, patchedCheck
 }
 
 // logCheckIssues 记录未通过的校验缺陷，便于按提示词变量回溯内容质量问题。

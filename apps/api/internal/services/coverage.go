@@ -133,9 +133,14 @@ func RepairExtraBeats(beats []string, expected int) ([]string, bool) {
 	return trimmed, true
 }
 
+// chineseNumeralPattern 模型漏写 ※ 时，最常见的原因是那一拍把数字写成了中文（“第二把”“这册”）。
+// 中文数字本身违规，把数字原地换成 ※ 既补上数字位、又不会留下第二个数字。
+// 只认单个中文数字：多位数（“二十块”“三百斤”）换掉后位数对不上，交给重试。
+var chineseNumeralPattern = regexp.MustCompile(`[一二三四五六七八九两](分钟|斤|度|岁|双|层|块|个|条|张|根|把|盘|页|号|年|天|次|位|只|瓶|盒|包|碗|杯|间|家|份|件|串|袋|颗|片|滴|堆|排|辆|册|趟|届|顿|套|部|支|面|台|秒|句|声)`)
+
 // numberReadyPattern 补位锚点：只在“指示词 + 量词”这种天然能接数字的位置补 ※，
 // 例如“这块地”→“这※块地”。不从任意量词前插入，避免把“条件”“时间”“位置”切坏。
-var numberReadyPattern = regexp.MustCompile(`(这|那|此|每)(斤|度|岁|双|层|分钟|块|个|条|张|根|盘|页|号|年|天|次|位|只|瓶|盒|包|碗|杯|间|家|份|件|串|袋|颗|片|滴|堆|排|辆)`)
+var numberReadyPattern = regexp.MustCompile(`(这|那|此|每)(斤|度|岁|双|层|分钟|块|个|条|张|根|把|盘|页|号|年|天|次|位|只|瓶|盒|包|碗|杯|间|家|份|件|串|袋|颗|片|滴|堆|排|辆|册|趟|届|顿|套|部|支|面|台)`)
 
 // RepairSingleMissingMarker 只有一条 beat 漏写 ※（条数正确、其余每条各 1 个）时，
 // 在漏写那条的“指示词 + 量词”之间补一个 ※。找不到天然可接数字的落点就返回 false：
@@ -170,9 +175,12 @@ func RepairSingleMissingMarker(beats []string, expected int) ([]string, bool) {
 	return out, true
 }
 
-// insertMarkerBeforeQuantifier 在第一个“指示词 + 量词”之间插入 ※；
-// 要求量词前至少有两个字，避免 ※ 落到分句开头。
+// insertMarkerBeforeQuantifier 先在中文数字处把数字换成 ※（“第二把”→“第※把”），
+// 再退到“指示词 + 量词”之间插入；两处都没有就返回 false，不硬塞数字。
 func insertMarkerBeforeQuantifier(beat string) (string, bool) {
+	if location := chineseNumeralPattern.FindStringSubmatchIndex(beat); location != nil {
+		return beat[:location[0]] + PlaceholderMarker + beat[location[2]:], true
+	}
 	location := numberReadyPattern.FindStringSubmatchIndex(beat)
 	if location == nil {
 		return "", false
