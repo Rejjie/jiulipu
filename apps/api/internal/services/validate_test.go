@@ -68,10 +68,10 @@ func TestCheckStoryRejectsExplanation(t *testing.T) {
 
 func TestCheckStorySalvageableWhenOnlyTooLong(t *testing.T) {
 	payload := validPayload(t)
-	// 把最后一条 beat 拉长到略超上限：结构完好、只是字数越界，应允许降级采用。
+	// 把最后一条 beat 补到硬上限之上 10 字：结构完好、只是轻微超写，应允许降级采用。
 	base := RuneLen(TextWithoutPlaceholders(payload.Story))
-	pad := strings.Repeat("他又把喇叭挂在脖子上嘴里还念着条文", (555-base)/19+1)
-	payload.Beats[len(payload.Beats)-1] += pad
+	filler := []rune(strings.Repeat("他又把喇叭挂在脖子上嘴里还念着条文", 12))
+	payload.Beats[len(payload.Beats)-1] += string(filler[:StoryMaxRunes+10-base])
 	payload.Story = JoinBeats(payload.Beats)
 
 	check := CheckStory(payload, testNumbers, storyEndings[0])

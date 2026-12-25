@@ -8,11 +8,11 @@ import (
 // 正文长度按去掉占位符后的可读文本计算，见 docs/数字串生成故事.md 的【长度】。
 const (
 	// StoryMinRunes 故事最短字符数。
-	StoryMinRunes = 100
+	StoryMinRunes = 110
 	// StoryMaxRunes 故事最长字符数。
-	// 文档给的参考区间是 180–260，但 10 个数字位天然要写 300 字上下；反复重写只为压长度
-	// 会把占位符写丢，得不偿失，这里只做防失控的兜底（420），提示词仍以 200–260 为目标。
-	StoryMaxRunes = 520
+	// 7 条 beat × 26 字上限约 182 字，加上注入的数字约 200 字，留 40 字缓冲。
+	// 超长会稀释“短平快 + 多反转”的节奏，所以这里卡死而不是兜底：20 篇抽检中位 275 字，必须压回区间。
+	StoryMaxRunes = 240
 	// StoryMinSentences 最少句数：少于 4 句说明被写成了一个超长句，没有节奏。
 	StoryMinSentences = 4
 	// StoryMaxSentences 最多句数：超过 12 句会退化成短句清单。
@@ -40,7 +40,7 @@ type StoryCheck struct {
 	SequenceOK bool
 }
 
-// Valid 判断是否满足成功判定：恰好 10 个占位符、无阿拉伯数字、180–300 字、4–12 句、
+// Valid 判断是否满足成功判定：恰好 7 个占位符、无阿拉伯数字、110–240 字、4–12 句、
 // 无解释升华、收束方式与请求一致。
 func (c StoryCheck) Valid() bool {
 	return c.SequenceOK &&
@@ -60,14 +60,15 @@ func (c StoryCheck) Salvageable() bool {
 		c.Coverage >= 1.0 &&
 		len(c.Extra) == 0 &&
 		c.EndingOK && c.ExplainOK &&
-		c.Chars >= 100 && c.Chars <= salvageMaxRunes &&
+		c.Chars >= StoryMinRunes && c.Chars <= salvageMaxRunes &&
 		// 句数只影响节奏，不该让用户看不到故事：只要不是空内容就允许降级采用。
 		c.Sentences >= 1 && c.Sentences <= salvageMaxSentences
 }
 
-// salvageMaxRunes 降级采用的字数上限：宁可给一篇略超字数的完整故事，也不要让用户看“这次没写好”。
+// salvageMaxRunes 降级采用的字数上限：只接受比硬上限多 20 字的“轻微超写”，
+// 再长就说明模型没按“每条 26 字”写，宁可让用户重摇也不交付拖沓的正文。
 const (
-	salvageMaxRunes     = 560
+	salvageMaxRunes     = 260
 	salvageMaxSentences = 16
 )
 

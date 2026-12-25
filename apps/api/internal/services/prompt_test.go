@@ -37,7 +37,8 @@ func TestBuildUserMessageCarriesStoryParams(t *testing.T) {
 		"【反转类型】身份反转",
 		"【收束方式】身份错位",
 		"【梗密度】low",
-		"110-150字",
+		"130-170字",
+		"18-26 字",
 	} {
 		if !strings.Contains(user, keyword) {
 			t.Fatalf("user prompt 缺少 %q", keyword)

@@ -269,6 +269,10 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 			} else if fixedBeats, ok := services.RepairExtraBeats(patched.Beats, len(sess.req.Numbers)); ok {
 				patched.Beats = fixedBeats
 				patched.Story = services.JoinBeats(fixedBeats)
+			} else if fixedBeats, ok := services.RepairSingleMissingMarker(patched.Beats, len(sess.req.Numbers)); ok {
+				// 只缺一条 beat 的 ※ 时补位：重试总会把同一个缺陷抄回来，确定性补位更划算。
+				patched.Beats = fixedBeats
+				patched.Story = services.JoinBeats(fixedBeats)
 			} else {
 				continue
 			}

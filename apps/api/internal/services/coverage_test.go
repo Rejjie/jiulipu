@@ -58,6 +58,40 @@ func TestRepairExtraBeatsDropsShortestMiddle(t *testing.T) {
 	}
 }
 
+func TestRepairSingleMissingMarkerFillsQuantifier(t *testing.T) {
+	beats := []string{
+		"我揣着※块钱去退租。",
+		"他说这块地归他管。",
+		"我算第※个。",
+		"我被划进※层的地下办公室。",
+		"牌号是※年前丢的。",
+		"殡葬师催我补交※度的体温。",
+		"押金还按※年压着。",
+	}
+	repaired, ok := RepairSingleMissingMarker(beats, len(beats))
+	if !ok {
+		t.Fatal("只缺一条 beat 的 ※ 时应能补位")
+	}
+	if repaired[1] != "他说这※块地归他管。" {
+		t.Fatalf("补位结果 = %q", repaired[1])
+	}
+	if CountPlaceholders(JoinBeats(repaired)) != len(beats) {
+		t.Fatal("补位后全篇占位符应等于 beat 条数")
+	}
+}
+
+// 找不到“指示词 + 量词”这种天然落点时宁可判失败，也不补出悬空数字。
+func TestRepairSingleMissingMarkerSkipsUnsafeSpot(t *testing.T) {
+	beats := []string{"我揣着※块钱去退租。", "他说死过的租客都能报销。", "我算第※个。"}
+	if _, ok := RepairSingleMissingMarker(beats, len(beats)); ok {
+		t.Fatal("没有可接数字的落点时不应补位")
+	}
+	two := []string{"他说这块地是他的。", "这房也是那块地。", "我算第※个。"}
+	if _, ok := RepairSingleMissingMarker(two, len(two)); ok {
+		t.Fatal("缺两条 beat 时不应补位")
+	}
+}
+
 func TestContainsExplanation(t *testing.T) {
 	if ContainsExplanation("我抱着※个包子跑了一路。") {
 		t.Fatal("正常叙事不应被判为解释升华")
