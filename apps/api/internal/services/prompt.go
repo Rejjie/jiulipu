@@ -114,7 +114,7 @@ func pickStyle(r *rand.Rand) string {
 // styleDirectives 每种文风的笔法指令（40-60 字），带两条硬指标，避免写成四不像。
 var styleDirectives = map[string]string{
 	"无厘头港片": "笔法：周星驰式一本正经地胡说。人物对荒诞的反应要像在办手续，答非所问、逻辑错位，打死不解释。硬指标：至少2处答非所问；全篇不许点破荒诞。",
-	"脱口秀段子": "笔法：单口喜剧的铺垫加包袱。先说一件你以为要往A走的事，第三个同类动作突然拐到B。硬指标：至少1组“同类、同类、错位”的三段式；最后一句必须是包袱本身。",
+	"脱口秀段子": "笔法：单口喜剧的铺垫加包袱。先说一件你以为要往A走的事，第三个同类动作突然拐到B。硬指标：至少1组“同类、同类、错位”的三段式；最后一句必须是包袱本身；允许在两条 beat 中间夹一句和主线无关的闲话（跑题、随口一提、不解释，最多一句）。",
 	"说明书反差": "笔法：用条款、备注、免责声明的公文腔写荒诞。越正式越好笑，不用感叹号。硬指标：至少1处“第X条/备注/另行通知”式表述；条款内容必须离谱到不合常理。",
 }
 
@@ -231,6 +231,7 @@ func BuildUserMessage(numbers []int, params StoryParams) (string, error) {
 - 每一拍比上一拍更离谱；押金、罚单、收据、套餐、扫码、登记本这类窗口流程全篇最多1处。
 - 第一句按【首句形态】开局，禁止铺垫与寒暄；全篇至少3类可验证细节，并写出一处具体的小毛病。
 - 不许出现“突然、忽然、猛地、别急、别慌、别紧张、总之、简直、这一切”，也不许复用拖鞋、柯基、假牙这类旧素材。
+- 若【文风】是脱口秀段子，可以在中段夹一句与主线无关的闲话（最多一句、不解释、不占新的 beat）；其他文风禁止闲话。
 - 文风只改笔法与句子节奏，不许改动上面的结构、数字与收束规则。
 - 只输出JSON，字段为 beats、ending_type、meme_used、self_check；不要在正文里解释 ※。`, len(numbers), len(numbers), params.Seed, params.Twist, params.Ending, params.MemeDensity, params.Style, params.NPC, params.Props, params.Opening, StyleDirective(params.Style), len(numbers), params.Twist), nil
 }
