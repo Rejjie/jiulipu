@@ -20,6 +20,12 @@ var DeviceTotalShakesUp string
 //go:embed 000003_drop_tier_level.up.sql
 var DropTierLevelUp string
 
+// GenerationPersonaUp 000007 generations 增加角色/道具/首句形态（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000007_generation_persona.up.sql
+var GenerationPersonaUp string
+
 // GenerationStyleUp 000006 generations 增加文风字段（up）。
 // 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
 //

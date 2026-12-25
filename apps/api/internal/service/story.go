@@ -493,6 +493,9 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
 		Style:            sess.storyParams.Style,
+		NPC:              sess.storyParams.NPC,
+		Props:            sess.storyParams.Props,
+		Opening:          sess.storyParams.Opening,
 		LatencyMs:        uint32(time.Since(startedAt).Milliseconds()),
 		CreatedAt:        sess.svc.now(),
 	}
@@ -522,6 +525,9 @@ func (sess *StorySession) commit(ctx context.Context, story string, chars int, c
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
 		Style:            sess.storyParams.Style,
+		NPC:              sess.storyParams.NPC,
+		Props:            sess.storyParams.Props,
+		Opening:          sess.storyParams.Opening,
 		LatencyMs:        uint32(time.Since(startedAt).Milliseconds()),
 		CreatedAt:        now,
 	}

@@ -23,6 +23,9 @@ type Generation struct {
 	EndingType       string    `gorm:"column:ending_type;type:varchar(16);not null;default:''" json:"endingType"`
 	MemeDensity      string    `gorm:"column:meme_density;type:varchar(8);not null;default:''" json:"memeDensity"`
 	Style            string    `gorm:"column:style;type:varchar(16);not null;default:''" json:"style"`
+	NPC              string    `gorm:"column:npc;type:varchar(24);not null;default:''" json:"npc"`
+	Props            string    `gorm:"column:props;type:varchar(48);not null;default:''" json:"props"`
+	Opening          string    `gorm:"column:opening;type:varchar(32);not null;default:''" json:"opening"`
 	LatencyMs        uint32    `gorm:"column:latency_ms;type:int unsigned;not null;default:0" json:"latencyMs"`
 	CreatedAt        time.Time `gorm:"column:created_at;type:datetime(3);not null;autoCreateTime;index:idx_generations_device_created,priority:2;index:idx_generations_device_status_created,priority:3" json:"createdAt"`
 }

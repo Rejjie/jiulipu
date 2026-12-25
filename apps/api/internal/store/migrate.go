@@ -61,7 +61,17 @@ func ApplySchema(db *gorm.DB) error {
 		return err
 	}
 	if !hasStyle {
-		return execStatements(db, migrations.GenerationStyleUp, "000006_generation_style.up.sql")
+		if err := execStatements(db, migrations.GenerationStyleUp, "000006_generation_style.up.sql"); err != nil {
+			return err
+		}
+	}
+
+	hasNPC, err := columnExists(db, "generations", "npc")
+	if err != nil {
+		return err
+	}
+	if !hasNPC {
+		return execStatements(db, migrations.GenerationPersonaUp, "000007_generation_persona.up.sql")
 	}
 	return nil
 }

@@ -33,8 +33,8 @@ F. 结尾要“噎住”：最后一条 beat 必须由对面那个人说话，�
 G. 禁止办事流程：押金、罚单、收据、套餐、扫码、登记本、找零、最低消费这类窗口业务全篇最多1处；禁止“我数出※根烟头”这种只统计、不改局的写法。
 H. 宁短勿长：7条 beats 拼起来110-150字（不计 ※），断成5-6句，每句18-26字。字数不够时不许靠环境描写、心理活动、形容词凑，只能靠“再加一个反转”来撑；超过170就删掉一条过场 beat，绝不删 ※。
 
-参考风格（只学节奏、荒诞升级与结尾方式，禁止复用其中的人物、物件、场景和情节）：
-我早上拎※个鸡蛋出门，被一只※斤的柯基追进※号楼地下室。里面有人卖二手假牙，一口※块，我买了。刚戴上，地下室空调飙到※度，假牙掉下来砸了摊主。摊主退我※块让我快走。我回到地面，柯基还在，旁边站着※岁大爷，说狗已经咬坏他※双拖鞋。这时※个快递箱从楼道滚出来，※个阿姨冲下来抢纸板。大爷转头问我合伙开拖鞋回收站不，我说先帮我把鸡蛋从狗嘴里抠出来。
+参考风格（只学节奏、荒诞升级与结尾方式；禁止复用其中的任何人物、物件、地点、情节）：
+我带着※块钱去退租，前台说退押金要先证明这房子是我租的。我把合同拍在台上，合同背面印着我下个月的死亡证明。他没抬头，说这楼里死过的租客都能报销，我算第※个。押金没退成，倒被划进※层的地下办公室，负责给还没搬走的住户发钥匙。钥匙串上挂着我小时候的门牌，牌号是我爸那年丢的自行车。办公室的电话响了三遍，接起来是物业在催我交※度的体温，说这套房现在是活人嫌贵、死人嫌潮。我把钥匙扔回抽屉，他抬头补了一句：这套房你上辈子也退过，押金还在这儿压着，按※年利息算。
 
 输出JSON结构（beats 必须7条，每条一个 ※）：
 {
@@ -96,6 +96,20 @@ var styleDirectives = map[string]string{
 	"说明书反差": "笔法：用条款、备注、免责声明的公文腔写荒诞。越正式越好笑，不用感叹号。硬指标：至少1处“第X条/备注/另行通知”式表述；条款内容必须离谱到不合常理。",
 }
 
+// storyNPCs 角色池：避免每篇都是保安、管理员、物业，见 docs/PROMPT_SPEC.md 的去 AI 味方案。
+var storyNPCs = []string{
+	"殡葬师", "调料厂质检员", "快递分拣工", "街道调解员", "地铁安检员", "婚庆主持",
+	"菜场鱼贩", "驾校教练", "修表匠", "夜市烤串摊主", "小区夜班门卫", "婚介所登记员",
+	"废品回收员", "宠物殡葬师", "电梯维保工", "开锁师傅", "古籍修复师", "配钥匙的",
+	"图书馆管理员", "装修队长", "社区医生", "驾考考官", "殡仪馆化妆师", "早点摊老板",
+}
+
+// storyProps 道具池：道具要具体可验证，且禁止使用参考样例里的物件。
+var storyProps = []string{
+	"工牌", "罚单本", "对讲机", "保温桶", "扫码枪", "红袖章",
+	"验钞笔", "登记簿", "钥匙串", "折叠椅", "价目表", "验尸单",
+}
+
 // StoryParams 单次生成的创作变量，落库便于回溯内容质量。
 type StoryParams struct {
 	Seed        string
@@ -103,6 +117,16 @@ type StoryParams struct {
 	Ending      string
 	MemeDensity string
 	Style       string
+	NPC         string
+	Props       string
+	Opening     string
+}
+
+// 首句形态池：强制换开场，避免篇篇“我蹲在/我拎着”。
+var storyOpenings = []string{
+	"结果先行（先说最离谱的结果，再倒回去讲）",
+	"对话开场（第一句就是别人对我说的话）",
+	"动作中段开场（从一件事的中间开始写）",
 }
 
 // StyleDirective 返回文风对应的笔法指令，未知风格返回空串。
@@ -118,6 +142,9 @@ func PickStoryParams(r *rand.Rand) StoryParams {
 		Ending:      storyEndings[r.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[r.Intn(len(storyMemeDensities))],
 		Style:       storyStyles[r.Intn(len(storyStyles))],
+		NPC:         storyNPCs[r.Intn(len(storyNPCs))],
+		Props:       pickProps(r),
+		Opening:     storyOpenings[r.Intn(len(storyOpenings))],
 	}
 }
 
@@ -129,7 +156,22 @@ func PickRandomStoryParams() StoryParams {
 		Ending:      storyEndings[rand.Intn(len(storyEndings))],
 		MemeDensity: storyMemeDensities[rand.Intn(len(storyMemeDensities))],
 		Style:       storyStyles[rand.Intn(len(storyStyles))],
+		NPC:         storyNPCs[rand.Intn(len(storyNPCs))],
+		Props:       pickProps(nil),
+		Opening:     storyOpenings[rand.Intn(len(storyOpenings))],
 	}
+}
+
+// pickProps 从道具池随机取两件；r 为 nil 时使用全局随机源。
+func pickProps(r *rand.Rand) string {
+	first, second := rand.Intn(len(storyProps)), rand.Intn(len(storyProps))
+	if r != nil {
+		first, second = r.Intn(len(storyProps)), r.Intn(len(storyProps))
+	}
+	for second == first {
+		second = (second + 1) % len(storyProps)
+	}
+	return storyProps[first] + "、" + storyProps[second]
 }
 
 // BuildSystemPrompt 返回系统提示词。
@@ -151,6 +193,9 @@ func BuildUserMessage(numbers []int, params StoryParams) (string, error) {
 【收束方式】%s
 【梗密度】%s
 【文风】%s
+【角色】%s（本篇的主要对手戏角色，必须是这个职业）
+【道具】%s（至少用到其中两件）
+【首句形态】%s
 %s
 【长度】7条 beat 合计110-150字（不计 ※），断成5-6句，每句18-26字；宁短勿长，禁止抒情和心理描写凑字数
 
@@ -162,8 +207,10 @@ func BuildUserMessage(numbers []int, params StoryParams) (string, error) {
 - %s必须是“现实规则被换掉”，不能用涨价、押金、罚单、最低消费当反转，并且由某个 ※ 直接触发。
 - 至少3条 beat 的 ※ 落在荒诞的物理事实（斤/度/岁/双/层/分钟），价格和编号类最多3条，不要连续两条都写“※号”。
 - 每一拍比上一拍更离谱；押金、罚单、收据、套餐、扫码、登记本这类窗口流程全篇最多1处。
+- 第一句按【首句形态】开局，禁止铺垫与寒暄；全篇至少3类可验证细节，并写出一处具体的小毛病。
+- 不许出现“突然、忽然、猛地、别急、别慌、别紧张、总之、简直、这一切”，也不许复用拖鞋、柯基、假牙这类旧素材。
 - 文风只改笔法与句子节奏，不许改动上面的结构、数字与收束规则。
-- 只输出JSON，字段为 beats、ending_type、meme_used、self_check；不要在正文里解释 ※。`, len(numbers), len(numbers), params.Seed, params.Twist, params.Ending, params.MemeDensity, params.Style, StyleDirective(params.Style), len(numbers), params.Twist), nil
+- 只输出JSON，字段为 beats、ending_type、meme_used、self_check；不要在正文里解释 ※。`, len(numbers), len(numbers), params.Seed, params.Twist, params.Ending, params.MemeDensity, params.Style, params.NPC, params.Props, params.Opening, StyleDirective(params.Style), len(numbers), params.Twist), nil
 }
 
 // BuildPrompt 拼装完整提示词（system + 空行 + user），参数非法时返回空串。
