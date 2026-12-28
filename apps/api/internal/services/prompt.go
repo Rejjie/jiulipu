@@ -15,7 +15,7 @@ const PromptA = `你是“数字强制叙事引擎”。用户给一串随机数
 写一个“寒酸付出”的小故事，四句，转述口吻（像我妈在电话里跟我讲别人家的事）。
 
 七句模板（每句正好一个 ※，单位照抄，不许换、不许合并）：
-1. 我妈电话里说，某人※次相亲都没成。
+1. %s
 2. 他※岁了，还一个人过。
 3. 人瘦得只剩※斤。
 4. 他带对方看了※场电影。
@@ -39,7 +39,7 @@ const PromptB = `你是“数字强制叙事引擎”。用户给一串随机数
 写一个“错乱加码”的小故事，四句，转述口吻（像我妈跟我说亲戚家的破事）。
 
 七句模板（每句正好一个 ※，单位照抄，不许换、不许合并）：
-1. 我妈电话里说，家里长辈带回来一个人，※岁。
+1. %s
 2. 那人还有个※年生的儿子，正读高三。
 3. 那儿子高考只考了※分。
 4. 他还专喜欢※岁的，说是会疼人。
@@ -173,12 +173,29 @@ var promptBCalls = []string{
 	"我翻出※号号码，拨了过去。",
 }
 
+// themeA A 线开场主题：只换第 1 句，后面的处境/投入/见底/回报骨架不动。
+var themeA = []string{
+	"我妈电话里说，某人※次相亲都没成。",
+	"我妈电话里说，某人的对象跑了，他失恋※回了。",
+	"我妈电话里说，某人摆摊被罚了※回。",
+	"我妈电话里说，某人跟人借钱，※块都没借到。",
+	"我妈电话里说，某人在厂里干了※天就被辞了。",
+	"我妈电话里说，某人高考复读※年，还没考上。",
+}
+
+// themeB B 线开场主题：同样只换第 1 句。
+var themeB = []string{
+	"我妈电话里说，家里长辈带回来一个人，※岁。",
+	"我妈电话里说，亲戚去相亲，领回来一个※岁的人。",
+	"我妈电话里说，隔壁大娘给她闺女说了户人家，那人※岁。",
+}
+
 func BuildSystemPrompt() string {
 	// 每篇随机走一条情绪路线，两条各有独立的短提示词，避免约束互相打架。
 	if rand.Intn(2) == 0 {
-		return fmt.Sprintf(PromptA, promptAEndings[rand.Intn(len(promptAEndings))])
+		return fmt.Sprintf(PromptA, themeA[rand.Intn(len(themeA))], promptAEndings[rand.Intn(len(promptAEndings))])
 	}
-	return fmt.Sprintf(PromptB, promptBCalls[rand.Intn(len(promptBCalls))])
+	return fmt.Sprintf(PromptB, themeB[rand.Intn(len(themeB))], promptBCalls[rand.Intn(len(promptBCalls))])
 }
 
 // BuildUserMessage 按文档的 User Prompt 模板拼装 user 段。
