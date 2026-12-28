@@ -65,7 +65,7 @@ const PromptB = `你是“数字强制叙事引擎”。用户给一串随机数
 // 生成参数，取自 docs/数字串生成故事.md 的调用约定。
 const (
 	// StoryTemperature 幽默依赖意外，比文档的 0.9 略高，让模型敢把关系接错。
-	StoryTemperature = 1.05
+	StoryTemperature = 0.9
 	// StoryTopP 保留多样性。
 	StoryTopP = 0.95
 	// StoryMaxTokens 占位符方案下正文不再含数字与绑定信息，1200 足够。
