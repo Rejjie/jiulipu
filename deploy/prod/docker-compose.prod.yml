@@ -1,8 +1,9 @@
 # ============================================================
 # 就离谱 Docker Compose - 生产模式（自有 VPS + 域名）
 # ============================================================
-# 架构：宿主机 Nginx（SSL 终结 + 静态站点）→ 127.0.0.1:19765 → API 容器
-# 容器内通过 host.docker.internal 访问宿主机 MySQL / Redis
+# 架构：浏览器 → jiulipu-web 容器（nginx，静态资源 + /api 反代）→ jiulipu-api 容器
+# 后端容器通过 host.docker.internal 访问宿主机 MySQL / Redis
+# 两个容器均只绑定 127.0.0.1，对外由宿主机 Nginx 终结 SSL
 #
 # 使用方式（推荐统一走 ops.sh）：
 #   ./ops.sh prod
@@ -28,6 +29,24 @@ services:
     # 只绑定回环地址，由宿主机 Nginx 反向代理对外
     ports:
       - "127.0.0.1:19765:19765"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # 前端容器：nginx 托管静态资源，并把 /api 反代到 api 容器，前后端各自独立镜像。
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: jiulipu-web:latest
+    container_name: jiulipu-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:18080:80"
     logging:
       driver: json-file
       options:

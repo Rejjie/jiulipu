@@ -1,9 +1,9 @@
-# 镜像只需要 apps/api，其余内容不进构建上下文。
+# 镜像需要 apps/api 与 apps/web（前端容器单独构建），其余内容不进构建上下文。
 .git
 .gitignore
 node_modules
 **/node_modules
-apps/web
+**/dist
 docs
 .screenshots
 *.md
