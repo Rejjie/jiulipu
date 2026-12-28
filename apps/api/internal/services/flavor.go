@@ -77,7 +77,7 @@ func AnalyzeFlavor(story string) FlavorReport {
 
 	if hasLongSentencePair(story) {
 		report.Score += 10
-		report.Issues = append(report.Issues, "有两句连着超过 30 字，把其中一句拆短")
+		report.Issues = append(report.Issues, "有两句连着超过 45 字，把其中一句拆短")
 	}
 
 	return report
@@ -88,11 +88,12 @@ func countRune(story string, target rune) int {
 	return strings.Count(story, string(target))
 }
 
-// hasLongSentencePair 判断是否出现“连续两句都超过 30 字”。
+// hasLongSentencePair 判断是否出现“连续两句都超过 45 字”。
+// 字数政策放宽到每条 beat 26-34 字后，30 字以上的句子是常态，这里只抓真正拖沓的。
 func hasLongSentencePair(story string) bool {
 	long := 0
 	for _, sentence := range splitOnSentenceEnd(story) {
-		if RuneLen(sentence) > 30 {
+		if RuneLen(sentence) > 45 {
 			long++
 			if long >= 2 {
 				return true

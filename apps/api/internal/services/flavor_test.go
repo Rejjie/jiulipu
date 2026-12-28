@@ -39,10 +39,10 @@ func TestAnalyzeFlavorFlagsDocumentToneAndOpening(t *testing.T) {
 }
 
 func TestAnalyzeFlavorFlagsLongSentencePair(t *testing.T) {
-	long := "他把登记簿翻到背面又翻回来核对每一行的签名到底属于哪一位租客本人"
+	long := "他把登记簿翻到背面又翻回来核对每一行的签名到底属于哪一位租客本人的笔迹并且坚持大声念出来给所有人听"
 	report := AnalyzeFlavor(long + "。" + long + "。")
 	joined := strings.Join(report.Issues, ";")
-	if !strings.Contains(joined, "超过 30 字") {
+	if !strings.Contains(joined, "超过 45 字") {
 		t.Fatalf("连续长句应被指出，实际 %v", report.Issues)
 	}
 }

@@ -34,8 +34,8 @@ func TestCheckStoryRejectsWrongPlaceholderCount(t *testing.T) {
 	if check := CheckStory(payload, testNumbers, storyEndings[0]); check.Valid() {
 		t.Fatal("占位符少一个时应判定失败")
 	}
-	if !strings.Contains(strings.Join(CheckStory(payload, testNumbers, storyEndings[0]).Issues, ";"), "beats") {
-		t.Fatal("问题描述应指出 beats 条数不符")
+	if issues := strings.Join(CheckStory(payload, testNumbers, storyEndings[0]).Issues, ";"); !strings.Contains(issues, "※") {
+		t.Fatalf("问题描述应指出 ※ 个数不符，实际：%s", issues)
 	}
 }
 

@@ -18,7 +18,7 @@ const (
 
 var (
 	// ErrDigitsCount 数字数量不是固定值。
-	ErrDigitsCount = errors.New("数字数量必须是 10 个")
+	ErrDigitsCount = errors.New("数字数量必须是 7 个")
 	// ErrDigitsDuplicate 数字串存在重复项。
 	ErrDigitsDuplicate = errors.New("数字不能重复")
 	// ErrDigitRange 数字超出 1–120。

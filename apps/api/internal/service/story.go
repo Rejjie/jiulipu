@@ -42,7 +42,7 @@ const (
 	generationStatusFailed  = "failed"
 	// maxGenerateRetries 正文校验失败后，同一请求内最多再向上游要几次。
 	maxGenerateRetries = 2
-	promptVersion      = "v8"
+	promptVersion      = "v15"
 	publicIDLength     = 22
 	base62Alphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	// generationLockTTL 生成锁 TTL，必须大于最大生成时长，进程崩溃后自动释放。
@@ -601,7 +601,6 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 		Twist:            sess.storyParams.Twist,
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
-		Style:            sess.storyParams.Style,
 		NPC:              sess.storyParams.NPC,
 		Props:            sess.storyParams.Props,
 		Opening:          sess.storyParams.Opening,
@@ -633,7 +632,6 @@ func (sess *StorySession) commit(ctx context.Context, story string, chars int, c
 		Twist:            sess.storyParams.Twist,
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
-		Style:            sess.storyParams.Style,
 		NPC:              sess.storyParams.NPC,
 		Props:            sess.storyParams.Props,
 		Opening:          sess.storyParams.Opening,

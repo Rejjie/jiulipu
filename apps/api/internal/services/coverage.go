@@ -205,16 +205,14 @@ func insertMarkerBeforeQuantifier(beat string) (string, bool) {
 func BeatSlots(beats []string) int {
 	slots := 0
 	for _, beat := range beats {
-		if count := CountPlaceholders(beat); count > 0 {
-			slots += count
-			continue
-		}
-		slots++
+		// 只统计 ※：不带 ※ 的拍不消耗数字，不能记成位，
+		// 否则“4 条带 ※ + 3 条空拍”会被算成 7 个位，数字被悄悄丢掉。
+		slots += CountPlaceholders(beat)
 	}
 	return slots
 }
 
-// InsertDigits 按 beat 顺序注入数字：写了 ※ 就落在 ※ 处，没写 ※ 就补在句末标点前。
+// InsertDigits 按 beat 顺序注入数字：只在 ※ 处落数字，不带 ※ 的拍原样保留。
 // 数字与 beat 的对应关系由代码保证，模型写不出“顺序错、重复、漏数字”。
 func InsertDigits(beats []string, numbers []int) string {
 	var b strings.Builder
@@ -233,19 +231,8 @@ func InsertDigits(beats []string, numbers []int) string {
 			continue
 		}
 		if CountPlaceholders(text) == 0 {
-			digit := take()
-			if digit == "" {
-				continue
-			}
-			// 没写 ※ 的兜底：把数字补在句末标点之前，避免数字悬在句号外面。
-			runes := []rune(text)
-			cut := len(runes)
-			for cut > 0 && strings.ContainsRune("。！？，、；：”’」』）", runes[cut-1]) {
-				cut--
-			}
-			b.WriteString(string(runes[:cut]))
-			b.WriteString(digit)
-			b.WriteString(string(runes[cut:]))
+			// 允许不带数字的拍（第 6 拍动作、第 7 拍台词）：原样保留，不消耗数字。
+			b.WriteString(text)
 			continue
 		}
 		for _, r := range text {

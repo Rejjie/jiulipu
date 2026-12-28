@@ -13,9 +13,9 @@ func TestBuildSystemPromptCoversEngineRules(t *testing.T) {
 	for _, keyword := range []string{
 		"数字强制叙事引擎",
 		"※",
-		"正好7条",
-		"禁止解释数字含义",
-		"只输出JSON",
+		"正好 7 条",
+		"每条恰好 1 个 ※",
+		"JSON",
 		"ending_type",
 		"self_check",
 	} {
@@ -36,9 +36,9 @@ func TestBuildUserMessageCarriesStoryParams(t *testing.T) {
 		"【故事种子】KTV",
 		"【反转类型】身份反转",
 		"【收束方式】身份错位",
-		"【梗密度】low",
-		"130-170字",
-		"18-26 字",
+		"【收束方式】",
+		"【长度】",
+		"110-180 字",
 	} {
 		if !strings.Contains(user, keyword) {
 			t.Fatalf("user prompt 缺少 %q", keyword)
