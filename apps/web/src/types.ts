@@ -35,6 +35,8 @@ export interface HistoryItem {
   digitCount: number
   digits: number[]
   excerpt: string
+  /** 完整正文，长度上限与详情页一致。 */
+  story?: string
   chars: number
   createdAt: string
 }

@@ -36,6 +36,7 @@ type HistoryItem struct {
 	DigitCount int    `json:"digitCount"`
 	Digits     []int  `json:"digits"`
 	Excerpt    string `json:"excerpt"`
+	Story      string `json:"story"`
 	Chars      int    `json:"chars"`
 	CreatedAt  string `json:"createdAt"`
 }
@@ -184,6 +185,7 @@ func historyItemFrom(row models.Generation) HistoryItem {
 	}
 	if row.Story != nil {
 		item.Excerpt = excerptOf(*row.Story, historyExcerptRunes)
+		item.Story = *row.Story
 	}
 	return item
 }

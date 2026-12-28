@@ -17,9 +17,17 @@ function StatCell({ label, value }: { label: string; value: string }) {
   )
 }
 
+/** 收起状态下展示的字符数，超出后提供「展开全文」。 */
+const STORY_PREVIEW = 110
+
 function HistoryRow({ item }: { item: HistoryItem }) {
   const preview = item.digits.slice(0, DIGIT_PREVIEW)
   const rest = item.digits.length - preview.length
+  const [expanded, setExpanded] = useState(false)
+  const full = item.story ?? item.excerpt
+  const characters = Array.from(full)
+  const truncated = characters.length > STORY_PREVIEW
+  const shown = expanded || !truncated ? full : `${characters.slice(0, STORY_PREVIEW).join('')}…`
 
   return (
     <li className="space-y-3 rounded-2xl border border-paper/12 bg-paper/[0.02] px-4 py-4">
@@ -30,7 +38,18 @@ function HistoryRow({ item }: { item: HistoryItem }) {
         <span className="text-xs tabular-nums text-paper/40">{formatDateTime(item.createdAt)}</span>
       </div>
 
-      <p className="text-sm leading-7 text-paper/80">{item.excerpt}</p>
+      <div className="space-y-2">
+        <p className="whitespace-pre-wrap text-sm leading-7 text-paper/80">{shown}</p>
+        {truncated && (
+          <button
+            type="button"
+            onClick={() => setExpanded((current) => !current)}
+            className="text-xs text-acid/80 underline decoration-acid/30 underline-offset-4 transition hover:text-acid"
+          >
+            {expanded ? '收起' : `展开全文（${item.chars} 字）`}
+          </button>
+        )}
+      </div>
 
       <div className="flex flex-wrap gap-1.5">
         {preview.map((digit, index) => (
