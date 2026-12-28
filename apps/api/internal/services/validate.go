@@ -12,7 +12,7 @@ const (
 	// StoryMaxRunes 故事最长字符数。
 	// 关系链骨架靠“关系密度”而不是字数取胜：7 条 × 28 字上限约 196 字，加注入数字约 210 字。
 	// 目标 130-180，上限只拦真正拖沓的加长版。
-	StoryMaxRunes = 210
+	StoryMaxRunes = 400
 	// StoryMinSentences 最少句数：少于 4 句说明被写成了一个超长句，没有节奏。
 	StoryMinSentences = 4
 	// StoryMaxSentences 最多句数：超过 12 句会退化成短句清单。
