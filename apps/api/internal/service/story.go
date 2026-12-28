@@ -41,7 +41,7 @@ const (
 	generationStatusSuccess = "success"
 	generationStatusFailed  = "failed"
 	// maxGenerateRetries 正文校验失败后，同一请求内最多再向上游要几次。
-	maxGenerateRetries = 2
+	maxGenerateRetries = 0
 	promptVersion      = "v15"
 	publicIDLength     = 22
 	base62Alphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -306,8 +306,12 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	payload, check = best.payload, best.check
 	coverage = check.Coverage
 
-	// 高可用：个别篇会少写一拍，这里补齐数字位，避免整篇作废。
-	story := services.InsertDigits(services.PadMarkers(best.payload.Beats, len(sess.req.Numbers)), sess.req.Numbers)
+	// 规范前置后正常不会缺拍，这里只做结构兜底，并记一条日志用于观察。
+	padded := services.PadMarkers(best.payload.Beats, len(sess.req.Numbers))
+	if services.JoinBeats(padded) != services.JoinBeats(best.payload.Beats) {
+		slog.Warn("补齐数字位", "generationId", sess.publicID, "beats", len(best.payload.Beats))
+	}
+	story := services.InsertDigits(padded, sess.req.Numbers)
 	chars := services.RuneLen(story)
 	createdAt, err := sess.commit(ctx, story, chars, check.Coverage, startedAt)
 	if err != nil {
