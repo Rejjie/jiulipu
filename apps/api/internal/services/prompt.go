@@ -21,7 +21,7 @@ const PromptA = `你是“数字强制叙事引擎”。用户给一串随机数
 4. 他带对方看了※场电影。
 5. 积蓄花光，兜里只剩※块。
 6. 对方转来※块。
-7. 她补一句：这钱不用还，※年后我嫁你。
+7. %s
 
 规矩：
 - ※年 只允许出现在“※年生的”里，禁止写“※年工龄”“攒了※年”。
@@ -44,7 +44,7 @@ const PromptB = `你是“数字强制叙事引擎”。用户给一串随机数
 3. 那儿子高考只考了※分。
 4. 他还专喜欢※岁的，说是会疼人。
 5. 我妈说完，把※块的礼钱往桌上一放。
-6. 我拨通※号电话。
+6. %s
 7. 我说了句生日快乐。
 
 规矩：
@@ -53,7 +53,7 @@ const PromptB = `你是“数字强制叙事引擎”。用户给一串随机数
 - beats 返回正好 7 条，每条 16-30 字，每条恰好 1 个 ※。七条就是七个数字，写完不用再数总数，也不用额外加。
 - 不许写阿拉伯数字，也不许用中文数字写具体数量。
 - 只用普通动词，不写心理、不写环境，形容词最多三个；第一句必须正常，不许一上来就荒诞。
-- 结尾必须是“我”的动作加一句闲话，动作里要有一个 ※（拨通※号电话），不许解释。
+- 结尾必须是“我”的动作加一句闲话，动作里要有一个 ※；全篇只打一次电话，就在第6句，前面不许出现打电话、拨号。
 - ending_type 必须与 user 里的【收束方式】一字不差。
 - 只输出 JSON，字段类型固定，meme_used 必须是数组，self_check 必须是对象：
 {"beats":["第一句……","第二句……","……"],"ending_type":"与【收束方式】一致","meme_used":[],"self_check":{"beats":7,"no_digits":true,"no_explanation":true,"ending_ok":true}}`
@@ -160,12 +160,25 @@ func pickProps(r *rand.Rand) string {
 }
 
 // BuildSystemPrompt 返回系统提示词。
+// promptAEndings A 线结尾台词的变体，避免每篇都是同一句。
+var promptAEndings = []string{
+	"她补一句：这钱不用还，※年后我嫁你。",
+	"她补一句：钱留着吧，※年后我上门提亲。",
+	"她补一句：※块的账我记着，人我也要。",
+}
+
+// promptBCalls B 线结尾动作的变体。
+var promptBCalls = []string{
+	"我拨通※号电话。",
+	"我翻出※号号码，拨了过去。",
+}
+
 func BuildSystemPrompt() string {
 	// 每篇随机走一条情绪路线，两条各有独立的短提示词，避免约束互相打架。
 	if rand.Intn(2) == 0 {
-		return PromptA
+		return fmt.Sprintf(PromptA, promptAEndings[rand.Intn(len(promptAEndings))])
 	}
-	return PromptB
+	return fmt.Sprintf(PromptB, promptBCalls[rand.Intn(len(promptBCalls))])
 }
 
 // BuildUserMessage 按文档的 User Prompt 模板拼装 user 段。
