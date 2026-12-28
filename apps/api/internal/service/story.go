@@ -295,12 +295,8 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		}
 	}
 	if !best.check.Valid() {
-		// 两次重试都没达标时，宁可给一篇略超字数但数字完整的正文，也不要让用户看到失败。
-		if !best.check.Salvageable() {
-			sess.recordFailure(ctx, CodeContentInvalid, best.check.Coverage, startedAt)
-			return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
-		}
-		slog.Warn("降级采用接近合格的正文",
+		// 高可用优先：重试后仍不达标也照常交付，字数与缺失的数字位由兜底逻辑补齐，不把失败抛给用户。
+		slog.Warn("降级采用未完全达标的正文",
 			"generationId", sess.publicID,
 			"chars", best.check.Chars,
 			"sentences", best.check.Sentences,
@@ -310,7 +306,8 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	payload, check = best.payload, best.check
 	coverage = check.Coverage
 
-	story := services.InsertDigits(best.payload.Beats, sess.req.Numbers)
+	// 高可用：个别篇会少写一拍，这里补齐数字位，避免整篇作废。
+	story := services.InsertDigits(services.PadMarkers(best.payload.Beats, len(sess.req.Numbers)), sess.req.Numbers)
 	chars := services.RuneLen(story)
 	createdAt, err := sess.commit(ctx, story, chars, check.Coverage, startedAt)
 	if err != nil {

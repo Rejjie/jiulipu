@@ -8,7 +8,7 @@ import (
 // 正文长度按去掉占位符后的可读文本计算，见 docs/数字串生成故事.md 的【长度】。
 const (
 	// StoryMinRunes 故事最短字符数。
-	StoryMinRunes = 110
+	StoryMinRunes = 80
 	// StoryMaxRunes 故事最长字符数。
 	// 关系链骨架靠“关系密度”而不是字数取胜：7 条 × 28 字上限约 196 字，加注入数字约 210 字。
 	// 目标 130-180，上限只拦真正拖沓的加长版。

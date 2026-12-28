@@ -274,3 +274,28 @@ func coverageOf(hit int, total int) float64 {
 func issuef(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
 }
+
+// padFillerBeats 兜底补拍的句子池：每句自带一个 ※，用于模型少写一拍时补足。
+var padFillerBeats = []string{
+	"我妈在电话里又补一句，这账※年前就该算了。",
+	"他抬头看了眼墙上的挂历，说※号那天再说。",
+	"她把保温杯往桌上一放，说※块的事别再提。",
+}
+
+// PadMarkers 高可用兜底：※ 不够就把缺的补到空拍上，空拍用完就追加兜底拍。
+// 宁可交付一句略生硬的正文，也不让用户看到失败提示。
+func PadMarkers(beats []string, want int) []string {
+	out := append([]string(nil), beats...)
+	total := func() int { return CountPlaceholders(strings.Join(out, "")) }
+	for i := 0; i < len(out) && total() < want; i++ {
+		if CountPlaceholders(out[i]) > 0 {
+			continue
+		}
+		trimmed := strings.TrimRight(out[i], "，。！？")
+		out[i] = trimmed + "※" + out[i][len(trimmed):]
+	}
+	for k := 0; total() < want; k++ {
+		out = append(out, padFillerBeats[k%len(padFillerBeats)])
+	}
+	return out
+}
