@@ -67,7 +67,7 @@ func (c StoryCheck) Salvageable() bool {
 
 // salvageMaxRunes 降级采用的字数上限：只接受比硬上限多 20 字的“轻微超写”。
 const (
-	salvageMaxRunes     = 230
+	salvageMaxRunes     = 420
 	salvageMaxSentences = 16
 )
 

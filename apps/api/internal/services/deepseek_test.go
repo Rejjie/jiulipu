@@ -106,7 +106,7 @@ func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
 	if gotParams.Format != "json_object" {
 		t.Fatalf("response_format.type = %q，期望 json_object", gotParams.Format)
 	}
-	if StoryMaxTokens != 1200 || StoryTemperature != 1.05 {
+	if StoryMaxTokens != 1200 || StoryTemperature != 0.9 {
 		t.Fatalf("默认参数漂移：max_tokens=%d temperature=%v", StoryMaxTokens, StoryTemperature)
 	}
 }

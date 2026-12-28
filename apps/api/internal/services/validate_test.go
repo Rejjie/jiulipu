@@ -70,7 +70,7 @@ func TestCheckStorySalvageableWhenOnlyTooLong(t *testing.T) {
 	payload := validPayload(t)
 	// 把最后一条 beat 补到硬上限之上 10 字：结构完好、只是轻微超写，应允许降级采用。
 	base := RuneLen(TextWithoutPlaceholders(payload.Story))
-	filler := []rune(strings.Repeat("他又把喇叭挂在脖子上嘴里还念着条文", 12))
+	filler := []rune(strings.Repeat("他又把喇叭挂在脖子上嘴里还念着条文", 30))
 	payload.Beats[len(payload.Beats)-1] += string(filler[:StoryMaxRunes+10-base])
 	payload.Story = JoinBeats(payload.Beats)
 
