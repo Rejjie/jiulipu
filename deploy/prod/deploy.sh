@@ -23,6 +23,8 @@ HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:19765/health}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 NGINX_CONF_SRC="$DEPLOY_DIR/nginx/jiulipu.conf"
 NGINX_CONF_DST="${NGINX_CONF_DST:-/etc/nginx/conf.d/jiulipu.conf}"
+NGINX_SNIPPET_SRC="$DEPLOY_DIR/nginx/cloudflare-realip.conf"
+NGINX_SNIPPET_DST="${NGINX_SNIPPET_DST:-/etc/nginx/snippets/jiulipu-cloudflare-realip.conf}"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }
@@ -72,17 +74,27 @@ info "=========================================="
 step "Step 0: 检查宿主机 Nginx 配置"
 sync_nginx_config() {
     mkdir -p "$BACKUP_DIR"
-    local backup_conf
-    backup_conf="$BACKUP_DIR/nginx-$(date +%Y%m%d%H%M%S).conf"
+    local stamp backup_conf backup_snippet
+    stamp="$(date +%Y%m%d%H%M%S)"
+    backup_conf="$BACKUP_DIR/nginx-$stamp.conf"
+    backup_snippet="$BACKUP_DIR/nginx-cloudflare-realip-$stamp.conf"
 
     if [[ -f "$NGINX_CONF_DST" ]] && ! cp "$NGINX_CONF_DST" "$backup_conf"; then
         error "备份现有 Nginx 配置失败"
     fi
+    if [[ -f "$NGINX_SNIPPET_DST" ]] && ! cp "$NGINX_SNIPPET_DST" "$backup_snippet"; then
+        error "备份现有 Nginx snippet 失败"
+    fi
+
+    # snippet 必须先就位，否则 jiulipu.conf 里的 include 会让 nginx -t 失败
+    mkdir -p "$(dirname "$NGINX_SNIPPET_DST")"
+    cp "$NGINX_SNIPPET_SRC" "$NGINX_SNIPPET_DST" || error "同步 Cloudflare realip snippet 失败"
     cp "$NGINX_CONF_SRC" "$NGINX_CONF_DST" || error "同步 Nginx 配置失败"
 
     if ! nginx -t; then
         warn "nginx -t 校验失败，回滚 Nginx 配置"
         [[ -f "$backup_conf" ]] && cp "$backup_conf" "$NGINX_CONF_DST"
+        [[ -f "$backup_snippet" ]] && cp "$backup_snippet" "$NGINX_SNIPPET_DST"
         error "Nginx 配置未生效，请人工检查 $NGINX_CONF_SRC"
     fi
     systemctl reload nginx || error "Nginx 重载失败"
@@ -90,10 +102,13 @@ sync_nginx_config() {
 }
 
 if [[ -f "$NGINX_CONF_SRC" ]]; then
-    if [[ ! -f "$NGINX_CONF_DST" ]]; then
-        warn "宿主机未安装 Nginx 配置，部署完成后手动执行："
+    if [[ ! -f "$NGINX_CONF_DST" || ! -f "$NGINX_SNIPPET_DST" ]]; then
+        warn "宿主机未安装完整的 Nginx 配置，部署完成后手动执行："
+        warn "  mkdir -p /etc/nginx/snippets"
+        warn "  cp $NGINX_SNIPPET_SRC $NGINX_SNIPPET_DST"
         warn "  cp $NGINX_CONF_SRC $NGINX_CONF_DST && nginx -t && systemctl reload nginx"
-    elif ! diff -q "$NGINX_CONF_SRC" "$NGINX_CONF_DST" >/dev/null 2>&1; then
+    elif ! diff -q "$NGINX_CONF_SRC" "$NGINX_CONF_DST" >/dev/null 2>&1 \
+        || ! diff -q "$NGINX_SNIPPET_SRC" "$NGINX_SNIPPET_DST" >/dev/null 2>&1; then
         if [[ "$SYNC_NGINX" == 1 ]]; then
             sync_nginx_config
         else

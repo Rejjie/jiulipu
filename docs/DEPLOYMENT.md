@@ -197,4 +197,76 @@ HEALTH_URL=http://127.0.0.1:19765/health ./ops.sh rollback   # 指定健康检�
 ./ops.sh rollback         # 出问题时回滚
 ```
 
-镜像与容器命名固定：`jiulipu-api`、`jiulipu-web`，compose 项目名 `prod`（网络 `prod_default`）。
+镜像与容器命名固定：`jiulipu-api`、`jiulipu-web`，compose 项目名 `jiulipu`（见 compose 顶层 `name:`，避免与同机其它项目重名）。
+
+## 十、境内访问：Cloudflare 免费代理
+
+### 1. 先判断是不是 IP/路由问题
+
+在境内网络（不开代理）执行：
+
+```bash
+nc -vz jiulipu.1fish.cc 443
+curl -v --max-time 10 https://jiulipu.1fish.cc/health 2>&1 | head -20
+traceroute -n -m 20 -w 2 89.117.17.164
+```
+
+- 卡在 `Trying <ip>:443...` → TCP 层不通（IP 级封锁或路由丢包）
+- 能 `Connected` 但 TLS 握手断开 → SNI 拦截
+- `traceroute` 在 `202.97.x.x`（电信国际出口）之后全是 `*` → **国际路由丢包**
+
+2026-12 本机实测结论：`89.117.17.164`（Contabo 美西）在电信 → Cogent 段静默丢包，
+表现为境内直连 22/80/443 全部超时。此类问题**换 IP、换端口都无效**，只能改变路径。
+
+### 2. 可选路径
+
+| 方案 | 成本 | 是否动 `mioface` | 说明 |
+| --- | --- | --- | --- |
+| Cloudflare 免费代理 | 0 | 需整域迁 NS | 推荐；绕开 Cogent 段 |
+| 香港/日本轻量机反代 | ¥24~40/月 | 不动 | 只改 `jiulipu` 的 A 记录 |
+| 换 IP / 换端口 | 免费但无效 | — | 同机房同路由，不要浪费时间 |
+| 国内服务器 + 备案 | ¥24~99/月 | 不动 | 体验最好，备案需 1~3 周 |
+
+### 3. Cloudflare 接入步骤
+
+1. **导出记录**：GoDaddy → DNS，逐页截图或导出；`dig` 交叉核对 A / CNAME / MX / TXT。
+2. **CF 建站**：Add site → `1fish.cc` → Free，记录全部先设**灰云**；
+   `@`、`api`、`mioface`、`data` 原样保留，`jiulipu` 建议由 CNAME 改为 A（值 `89.117.17.164`）。
+   注意：**不要把 NS 记录导入 CF**；邮件相关（MX、`email`、`autodiscover`、`lyncdiscover`、SPF/DKIM）必须灰云。
+3. **GoDaddy 改 NS**：Nameservers → 自定义 → 填 CF 的两个 NS。
+   前置：关闭 DNSSEC、关闭 Domain Forwarding、必要时临时关闭 Domain Protection。
+4. **等 Active** 并验证其它站点：
+
+   ```bash
+   dig +short NS 1fish.cc @8.8.8.8
+   curl -sI https://mioface.1fish.cc/ | head -1
+   ```
+
+5. **只给 `jiulipu` 开橙云**，SSL/TLS 设为 **Full (strict)**，关闭 Rocket Loader，
+   为 `jiulipu.1fish.cc/api/*` 加 Page Rule（Cache Level: Bypass）。
+6. **关 VPN 实测**：
+
+   ```bash
+   dig +short jiulipu.1fish.cc                       # 应为 CF 段 104.x / 172.x
+   curl -sI https://jiulipu.1fish.cc/health | grep -i cf-ray
+   ```
+
+### 4. 源站已内置的配套改动
+
+| 文件 | 作用 |
+| --- | --- |
+| `deploy/prod/nginx/cloudflare-realip.conf` | 按 CF 官方网段还原 `CF-Connecting-IP`，否则限流会把全站当成一个 IP |
+| `deploy/prod/nginx/jiulipu.conf`（443 块） | `include` 上述 snippet；并补 `/.well-known/acme-challenge/`，防止 CF 开 Always Use HTTPS 后证书续期失败 |
+
+安装到宿主机：
+
+```bash
+sudo ./ops.sh prod --sync-nginx     # 会同时同步 conf 与 snippet，失败自动回滚
+```
+
+### 5. 局限
+
+- CF 免费线路境内速度不保证，首次打开 1~3 秒属正常；不建议使用第三方“优选 IP”。
+- CF 对无响应连接有 100 秒上限（524）；本项目首 token 超时为 30 秒，正好规避。
+- 整域迁 NS 会影响同域其它站点，务必先灰云验证 `mioface` 正常后再开橙云。
+
