@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 import type { Phase, Segment } from '../types'
 
 interface StoryPanelProps {
@@ -9,6 +11,19 @@ interface StoryPanelProps {
 }
 
 const LOADING_COPY = '正在离谱中...'
+/** 首 token 到达前按已等待时长切换文案，避免用户对着转圈不知进展。 */
+const SLOW_COPY = 'AI 正在思考，稍等一下…'
+const VERY_SLOW_COPY = 'AI 这次回得有点慢，马上就好'
+
+function waitCopy(seconds: number): string {
+  if (seconds >= 20) {
+    return VERY_SLOW_COPY
+  }
+  if (seconds >= 8) {
+    return SLOW_COPY
+  }
+  return LOADING_COPY
+}
 
 function SegmentBody({ segments }: { segments: Segment[] }) {
   return (
@@ -29,6 +44,16 @@ function SegmentBody({ segments }: { segments: Segment[] }) {
 export function StoryPanel({ phase, story, segments, error, onRetry }: StoryPanelProps) {
   const generating = phase === 'generating'
   const showStory = story.length > 0
+  const [waited, setWaited] = useState(0)
+
+  useEffect(() => {
+    if (!generating || showStory) {
+      setWaited(0)
+      return
+    }
+    const timer = window.setInterval(() => setWaited((value) => value + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [generating, showStory])
 
   return (
     <section className="rounded-2xl border border-paper/12 bg-paper/[0.02] px-5 py-6 sm:px-6">
@@ -49,7 +74,7 @@ export function StoryPanel({ phase, story, segments, error, onRetry }: StoryPane
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs text-paper/50 sm:text-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border border-paper/25 border-t-acid" />
-                {LOADING_COPY}
+                {waitCopy(waited)}
               </div>
               <div className="h-px overflow-hidden bg-paper/10">
                 <div className="bar-slide h-px w-1/3 bg-acid/70" />

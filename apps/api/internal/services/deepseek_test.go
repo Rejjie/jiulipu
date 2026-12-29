@@ -3,11 +3,13 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDeepSeekStreamParsesDeltaContent(t *testing.T) {
@@ -115,6 +117,35 @@ func TestDeepSeekDefaultModelMatchesDocs(t *testing.T) {
 	// 官方文档当前模型名为 deepseek-flash / deepseek-v4-pro。
 	if DefaultDeepSeekModel != "deepseek-flash" {
 		t.Fatalf("DefaultDeepSeekModel = %q，期望 deepseek-flash", DefaultDeepSeekModel)
+	}
+}
+
+func TestDeepSeekStreamFirstTokenTimeout(t *testing.T) {
+	// 上游接受请求后只发心跳、不发文本增量，模拟生产上“连接成功但不吐词”的情况。
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		_, _ = io.WriteString(w, ": keep-alive\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	generator := NewDeepSeekGenerator("unit-test-key", server.URL, "")
+	generator.firstTokenTimeout = 100 * time.Millisecond
+
+	startedAt := time.Now()
+	_, err := generator.Stream(context.Background(), StoryRequest{
+		SystemPrompt: "system",
+		UserPrompt:   "user",
+	}, func(string) error { return nil })
+	if !errors.Is(err, ErrFirstTokenTimeout) {
+		t.Fatalf("Stream() 错误 = %v，期望 ErrFirstTokenTimeout", err)
+	}
+	if cost := time.Since(startedAt); cost > 3*time.Second {
+		t.Fatalf("首 token 超时耗时 %v，未在阈值附近快速失败", cost)
 	}
 }
 

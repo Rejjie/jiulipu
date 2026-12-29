@@ -20,8 +20,15 @@ const (
 	DefaultDeepSeekModel   = "deepseek-flash"
 )
 
+// defaultFirstTokenTimeout 首 token 超时阈值。上游偶发建连成功却长时间不吐词，
+// 单独计时可以快速失败，避免占满 120s 全局超时并把生成锁占住两分钟。
+const defaultFirstTokenTimeout = 30 * time.Second
+
 // ErrDeltaWrite 向前端写增量文本失败，通常意味着客户端已断开。
 var ErrDeltaWrite = errors.New("写增量文本失败")
+
+// ErrFirstTokenTimeout 上游在阈值内没有返回任何文本增量。
+var ErrFirstTokenTimeout = errors.New("上游首 token 超时")
 
 // StoryRequest 一次生成所需的全部输入，mock 与真实实现共用。
 type StoryRequest struct {
@@ -45,10 +52,11 @@ type StoryGenerator interface {
 
 // DeepSeekGenerator 通过 net/http 调用 DeepSeek 接口。
 type DeepSeekGenerator struct {
-	client  *http.Client
-	baseURL string
-	model   string
-	apiKey  string
+	client            *http.Client
+	baseURL           string
+	model             string
+	apiKey            string
+	firstTokenTimeout time.Duration
 }
 
 // NewDeepSeekGenerator 构造真实生成器；baseURL、model 为空时取默认值。
@@ -60,10 +68,11 @@ func NewDeepSeekGenerator(apiKey, baseURL, model string) *DeepSeekGenerator {
 		model = DefaultDeepSeekModel
 	}
 	return &DeepSeekGenerator{
-		client:  &http.Client{Timeout: 120 * time.Second},
-		baseURL: strings.TrimRight(baseURL, "/"),
-		model:   model,
-		apiKey:  apiKey,
+		client:            &http.Client{Timeout: 120 * time.Second},
+		baseURL:           strings.TrimRight(baseURL, "/"),
+		model:             model,
+		apiKey:            apiKey,
+		firstTokenTimeout: defaultFirstTokenTimeout,
 	}
 }
 
@@ -78,7 +87,22 @@ func (g *DeepSeekGenerator) Stream(ctx context.Context, req StoryRequest, onDelt
 	if err != nil {
 		return "", err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint(), bytes.NewReader(payload))
+
+	// 首 token 计时：到点就取消本次请求，调用方据此快速失败，而不是等满 120s。
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
+	firstTokenTimer := time.AfterFunc(g.firstTokenTimeout, cancelStream)
+	defer firstTokenTimer.Stop()
+	firstTokenSeen := false
+	// firstTokenFailure 仅在“父 ctx 正常、首 token 未到、流被自己取消”时判定为首 token 超时。
+	firstTokenFailure := func() error {
+		if !firstTokenSeen && ctx.Err() == nil && streamCtx.Err() != nil {
+			return ErrFirstTokenTimeout
+		}
+		return nil
+	}
+
+	httpReq, err := http.NewRequestWithContext(streamCtx, http.MethodPost, g.endpoint(), bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("构造 DeepSeek 请求失败: %w", err)
 	}
@@ -86,6 +110,9 @@ func (g *DeepSeekGenerator) Stream(ctx context.Context, req StoryRequest, onDelt
 
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
+		if timeoutErr := firstTokenFailure(); timeoutErr != nil {
+			return "", timeoutErr
+		}
 		return "", fmt.Errorf("调用 DeepSeek 失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -118,6 +145,10 @@ func (g *DeepSeekGenerator) Stream(ctx context.Context, req StoryRequest, onDelt
 		if content == "" {
 			continue
 		}
+		if !firstTokenSeen {
+			firstTokenSeen = true
+			firstTokenTimer.Stop()
+		}
 		builder.WriteString(content)
 		if onDelta == nil {
 			continue
@@ -129,6 +160,9 @@ func (g *DeepSeekGenerator) Stream(ctx context.Context, req StoryRequest, onDelt
 	if err := scanner.Err(); err != nil {
 		if ctx.Err() != nil {
 			return builder.String(), ctx.Err()
+		}
+		if timeoutErr := firstTokenFailure(); timeoutErr != nil {
+			return builder.String(), timeoutErr
 		}
 		return builder.String(), fmt.Errorf("读取 DeepSeek 流失败: %w", err)
 	}
