@@ -6,10 +6,9 @@
 #       → 健康检查 → 清理悬空镜像；健康检查失败自动回滚
 #
 # 用法：
-#   ./ops.sh prod                # 正常部署
+#   ./ops.sh prod                # 正常部署（api + web 两个镜像一起构建）
 #   ./ops.sh prod --no-pull      # 跳过 git pull（本机验证）
 #   ./ops.sh prod --no-cache     # 全量重建镜像
-#   ./ops.sh prod --with-web     # 后端部署后顺带发布前端
 #   ./ops.sh prod --sync-nginx   # 同步仓库 Nginx 配置（会先备份并 nginx -t）
 # ============================================================
 set -euo pipefail
@@ -19,7 +18,6 @@ PROJECT_DIR="$(cd "$DEPLOY_DIR/../.." && pwd)"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.prod.yml"
 ENV_FILE="$DEPLOY_DIR/.env.production"
 BACKUP_DIR="$DEPLOY_DIR/.rollback"
-IMAGE_NAME="jiulipu-api"
 CONTAINER_NAME="jiulipu-api"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:19765/health}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
@@ -33,22 +31,20 @@ error() { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
 step()  { echo -e "\n${BOLD}━━━ $* ━━━${NC}"; }
 
 usage() {
-    sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '8,12p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # ----- 参数 -----
 PULL_GIT=1
 BUILD_NO_CACHE=0
-WITH_WEB=0
 SYNC_NGINX=0
 for arg in "$@"; do
     case "$arg" in
         --no-pull) PULL_GIT=0 ;;
         --no-cache) BUILD_NO_CACHE=1 ;;
-        --with-web) WITH_WEB=1 ;;
         --sync-nginx) SYNC_NGINX=1 ;;
         --help|-h) usage; exit 0 ;;
-        *) error "未知参数: ${arg}（可用: --no-pull / --no-cache / --with-web / --sync-nginx）" ;;
+        *) error "未知参数: ${arg}（可用: --no-pull / --no-cache / --sync-nginx）" ;;
     esac
 done
 
@@ -114,14 +110,24 @@ fi
 # ----- Step 1: 备份当前镜像 -----
 step "Step 1: 备份当前镜像用于回滚"
 mkdir -p "$BACKUP_DIR"
-if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
-    CURRENT_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME")"
-    BACKUP_TAG="backup-$(date +%Y%m%d%H%M%S)"
-    docker tag "$CURRENT_IMAGE_ID" "$IMAGE_NAME:$BACKUP_TAG"
+BACKUP_TAG="backup-$(date +%Y%m%d%H%M%S)"
+BACKED_UP=0
+# 前后端都是镜像部署，回滚必须成对，否则会出现“后端旧、前端新”的半回滚状态。
+for service in api web; do
+    image="jiulipu-$service"
+    if docker ps --format '{{.Names}}' | grep -qx "$image"; then
+        CURRENT_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$image")"
+        docker tag "$CURRENT_IMAGE_ID" "$image:$BACKUP_TAG"
+        info "已备份: $image:$BACKUP_TAG"
+        BACKED_UP=1
+    else
+        warn "未检测到运行中的 ${image}，跳过该镜像备份"
+    fi
+done
+if [[ "$BACKED_UP" == 1 ]]; then
     echo "$BACKUP_TAG" > "$BACKUP_DIR/latest.txt"
-    info "已备份: $IMAGE_NAME:$BACKUP_TAG"
 else
-    warn "未检测到运行中的 ${CONTAINER_NAME}，跳过镜像备份"
+    warn "没有运行中的容器，本次不写入回滚点"
 fi
 
 # ----- Step 2: 拉取代码 -----
@@ -179,14 +185,8 @@ if ! health_ok; then
 fi
 info "健康检查通过 ✓ ($HEALTH_URL)"
 
-# ----- Step 6: 前端（可选）-----
-if [[ "$WITH_WEB" == 1 ]]; then
-    step "Step 6: 发布前端静态站点"
-    bash "$DEPLOY_DIR/deploy-web.sh"
-fi
-
-# ----- Step 7: 清理 -----
-step "Step 7: 清理悬空镜像"
+# ----- Step 6: 清理 -----
+step "Step 6: 清理悬空镜像"
 docker image prune -f >/dev/null 2>&1 || true
 info "清理完成"
 

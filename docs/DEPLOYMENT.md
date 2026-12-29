@@ -32,16 +32,15 @@
 
 | 路径 | 作用 |
 | --- | --- |
-| `ops.sh` | 运维统一入口：`prod` / `web` / `rollback` / `status` / `logs` |
+| `ops.sh` | 运维统一入口：`prod` / `rollback` / `status` / `logs` |
 | `Dockerfile` | 后端多阶段构建（golang:1.23-alpine → distroless），产出 `jiulipu-api:latest` |
 | `apps/web/Dockerfile` | 前端多阶段构建（node:20-alpine + pnpm → nginx:1.27-alpine），产出 `jiulipu-web:latest` |
 | `apps/web/nginx.conf` | web 容器内 nginx 配置：SPA 回退、`/api/` 反代、静态资源缓存 |
 | `deploy/prod/docker-compose.prod.yml` | 定义 `api`、`web` 两个服务 |
 | `deploy/prod/.env.production` | 生产环境变量（已被 `.gitignore` 忽略，需从 example 复制） |
-| `deploy/prod/deploy.sh` | 部署主流程：备份 → 构建 → 重启 → 健康检查 → 清理，失败自动回滚 |
-| `deploy/prod/rollback.sh` | 回滚到上一次成功部署的镜像 |
-| `deploy/prod/deploy-web.sh` | 仅发布静态站点到宿主机目录（不使用容器时的备选路径） |
-| `deploy/prod/init-server.sh` | 新机器初始化（Docker、Nginx、目录等） |
+| `deploy/prod/deploy.sh` | 部署主流程：备份（api + web）→ 构建 → 重启 → 健康检查 → 清理，失败自动回滚 |
+| `deploy/prod/rollback.sh` | api 与 web 成对回滚到上一次成功部署的镜像 |
+| `deploy/prod/init-server.sh` | 新机器初始化（Docker、Nginx、证书目录等） |
 | `deploy/prod/nginx/` | 宿主机 Nginx 配置（HTTP / HTTPS 两套） |
 
 ## 三、环境准备
@@ -87,14 +86,13 @@ lsof -ti:19765 | xargs kill -9 2>/dev/null
 
 # 生产（拉取最新 main 后构建）
 ./ops.sh prod
-
-# 后端部署后顺带发布静态站点到宿主机目录（不走 web 容器时）
-./ops.sh prod --with-web
 ```
+
+前后端都是镜像，`ops.sh prod` 一次把 `jiulipu-api`、`jiulipu-web` 都构建并重启，没有单独发布前端的步骤。
 
 `deploy.sh` 的执行顺序：
 
-1. 备份当前镜像 tag 到 `deploy/prod/.rollback/`
+1. 备份当前 api / web 镜像 tag 到 `deploy/prod/.rollback/`
 2. `git pull`（`--no-pull` 跳过）
 3. 构建 `jiulipu-api`、`jiulipu-web` 两个镜像
 4. `docker compose up -d` 重启容器
@@ -166,17 +164,17 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo bash deploy/prod/certbot.sh
 ```
 
-注意：生产宿主机 Nginx 若直接对外，需把上游指向 `127.0.0.1:18080`（web 容器），而不是仅指 `19765`（那会绕过前端容器）。若沿用仓库里 `nginx/jiulipu.conf` 的 `root` 静态目录方案，则属于“前端不进容器”的备选路径，两者择一，不要同时启用。
+注意：宿主机 Nginx 的 `location /` 必须反代到 `127.0.0.1:18080`（web 容器），宿主机上不再存放前端静态文件；`/api/` 可直连 `127.0.0.1:19765` 少一跳。仓库里的 `nginx/jiulipu.conf` 已按此配置，改完需 `./ops.sh prod --sync-nginx` 或手动 `cp + nginx -t + reload` 才会在服务器上生效。
 
 ## 七、回滚
 
 ```bash
-./ops.sh rollback            # 回滚到上一次成功部署的镜像
+./ops.sh rollback            # api 与 web 成对回滚到上一次成功部署的镜像
 ./ops.sh status              # 确认容器状态
 HEALTH_URL=http://127.0.0.1:19765/health ./ops.sh rollback   # 指定健康检查地址
 ```
 
-镜像备份位于 `deploy/prod/.rollback/`，Nginx 配置备份同目录（`nginx-YYYYmmddHHMMSS.conf`）。
+镜像备份位于 `deploy/prod/.rollback/`（api / web 共用同一个 `backup-YYYYmmddHHMMSS` 标签），Nginx 配置备份同目录（`nginx-YYYYmmddHHMMSS.conf`）。只回滚到存在的镜像，某一个缺失时跳过并告警，避免半回滚。
 
 ## 八、常见问题
 

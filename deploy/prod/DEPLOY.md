@@ -1,6 +1,6 @@
 # 就离谱 部署运维指南（自有 VPS + 域名）
 
-> 统一入口：`./ops.sh`。MySQL / Redis 跑在宿主机或托管实例，API 跑在 Docker，前端静态文件由宿主机 Nginx 托管。
+> 统一入口：`./ops.sh`。MySQL / Redis 跑在宿主机或托管实例，前后端都跑在 Docker 镜像里，宿主机 Nginx 只做 TLS 终结与反向代理。
 
 ## 架构
 
@@ -8,8 +8,8 @@
 用户 https://jiulipu.1fish.cc
         │
         ▼
-宿主机 Nginx（SSL 终结 / 静态站点 / Gzip）
-        ├─ /            → /var/www/jiulipu（前端 dist）
+宿主机 Nginx（SSL 终结 / 反向代理 / Gzip）
+        ├─ /            → 127.0.0.1:18080（web 容器：静态资源 + SPA 回退）
         ├─ /api/        → 127.0.0.1:19765（SSE：proxy_buffering off）
         └─ /health      → 127.0.0.1:19765/health
                 │
@@ -20,18 +20,18 @@
 ```
 
 - 容器内 `127.0.0.1` 指向容器自身，必须用 `host.docker.internal`（compose 的 `extra_hosts` 已配置）。
-- API 容器只绑定 `127.0.0.1:19765`，不直接暴露公网。
+- 两个容器都只绑定 `127.0.0.1`，不直接暴露公网。
+- 宿主机不再存放任何前端静态文件，`/var/www` 只保留 certbot 校验目录。
 
 ## 目录
 
 ```
 ops.sh                          # 统一入口
 deploy/prod/
-├── deploy.sh                   # 备份镜像 → git pull → 构建 → 重启 → 健康检查 → 回滚
-├── rollback.sh                 # 回滚到上一次备份镜像
-├── deploy-web.sh               # 用 node 容器构建前端并同步到 WEB_ROOT
+├── deploy.sh                   # 备份镜像（api + web）→ git pull → 构建 → 重启 → 健康检查 → 回滚
+├── rollback.sh                 # api 与 web 成对回滚到上一次备份镜像
 ├── certbot.sh                  # 首次签发 / 续期证书（自动切换 HTTP → HTTPS 配置）
-├── docker-compose.prod.yml     # API 服务定义
+├── docker-compose.prod.yml     # api、web 两个服务定义
 ├── .env.production.example     # 生产环境变量模板
 ├── nginx/jiulipu.conf          # 宿主机 Nginx 配置（HTTPS，域名 jiulipu.1fish.cc）
 ├── nginx/jiulipu-http.conf     # 仅 HTTP 配置（供 certbot 首次校验）
@@ -54,8 +54,8 @@ vi deploy/prod/.env.production     # MYSQL_DSN / REDIS_URL / DEEPSEEK_API_KEY / 
 # 3) 签发证书（自动安装 HTTP 配置 → webroot 校验 → 切换 HTTPS 配置并重载 Nginx）
 sudo EMAIL=you@example.com bash deploy/prod/certbot.sh
 
-# 4) 部署后端 + 前端
-./ops.sh prod --with-web
+# 4) 部署（api + web 两个镜像一起构建并重启）
+./ops.sh prod
 ```
 
 首次部署时 `.env.production` 保持 `AUTO_MIGRATE=true`，容器启动会执行内嵌建表脚本（可重复执行）。稳定后改为 `false`，改用 `mysql -u... jiulipu < docs/SCHEMA.sql` 手动迁移。
@@ -64,14 +64,12 @@ sudo EMAIL=you@example.com bash deploy/prod/certbot.sh
 
 | 命令 | 说明 |
 | --- | --- |
-| `./ops.sh prod` | 拉代码 → 构建 → 重启 → 健康检查 |
+| `./ops.sh prod` | 拉代码 → 构建（api + web）→ 重启 → 健康检查 |
 | `./ops.sh prod --no-pull` | 跳过 git pull（本机/已手动更新代码） |
 | `./ops.sh prod --no-cache` | 全量重建镜像 |
-| `./ops.sh prod --with-web` | 同时构建并发布前端 |
-| `./ops.sh web --no-build` | 只同步已有 `apps/web/dist` |
 | `./ops.sh status` | 查看容器状态 |
 | `./ops.sh logs api` | 跟踪 API 日志（JSON） |
-| `./ops.sh rollback` | 回滚到上一个成功部署的镜像 |
+| `./ops.sh rollback` | api 与 web 成对回滚到上一个成功部署的镜像 |
 | `sudo bash deploy/prod/certbot.sh --renew` | 手动续期证书（certbot 自带 systemd timer） |
 
 `deploy.sh` 失败策略：构建失败直接退出、不动线上；健康检查失败自动调用 `rollback.sh`。
@@ -91,4 +89,4 @@ curl -s https://jiulipu.1fish.cc/health  # 经 Nginx
 3. **所有请求都被限流成同一个 IP**：Nginx 必须透传 `X-Forwarded-For`，缺失时限流退化按单一 IP 计数。
 4. **日志里没有故事正文**：符合预期；生成链路只记录 `generationId/digitCount/latencyMs/coverage/status`。
 5. **回滚提示无备份**：只有部署过且健康检查通过的实例才会写入 `deploy/prod/.rollback/latest.txt`。
-6. **前端接口 404**：确认 `VITE_API_BASE` 为空（同源走 Nginx `/api/`），且 Nginx `root` 指向 `WEB_ROOT`。
+6. **前端接口 404 / 页面没更新**：确认宿主机 Nginx 的 `location /` 指向 `127.0.0.1:18080`（web 容器），而不是某个静态目录；改完仓库配置需 `./ops.sh prod --sync-nginx` 或手动 `cp + nginx -t + reload` 才生效。

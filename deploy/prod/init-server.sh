@@ -31,8 +31,8 @@ else
     systemctl start docker
 fi
 
-info "准备静态站点目录与证书目录..."
-mkdir -p /var/www/jiulipu /var/www/certbot
+info "准备证书目录..."
+mkdir -p /var/www/certbot
 
 cat <<EOF
 
@@ -40,5 +40,5 @@ cat <<EOF
   1. 安装并配置 MySQL / Redis（并在 MySQL 建库 jiulipu）
   2. cp deploy/prod/.env.production.example deploy/prod/.env.production，填入真实配置
   3. 签发证书：sudo EMAIL=you@example.com bash deploy/prod/certbot.sh
-  4. 部署：./ops.sh prod --with-web
+  4. 部署（前后端镜像一起构建）：./ops.sh prod
 EOF

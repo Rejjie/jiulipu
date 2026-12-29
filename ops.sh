@@ -2,15 +2,14 @@
 # ============================================================
 # 就离谱（jiulipu）运维统一入口
 # 用法:
-#   ./ops.sh prod [参数]   # 生产部署：转发到 deploy/prod/deploy.sh
+#   ./ops.sh prod [参数]   # 生产部署：转发到 deploy/prod/deploy.sh（前后端镜像统一构建）
 #   ./ops.sh rollback      # 回滚到上一次成功部署的镜像
-#   ./ops.sh web [参数]    # 构建并发布前端静态站点
 #   ./ops.sh status        # 查看容器状态
 #   ./ops.sh logs [服务]   # 跟踪容器日志
 #   ./ops.sh --help        # 帮助
 #
 # 目录约定:
-#   deploy/prod/  生产运维（deploy.sh、rollback.sh、deploy-web.sh、
+#   deploy/prod/  生产运维（deploy.sh、rollback.sh、
 #                 docker-compose.prod.yml、nginx/、.env.production）
 # ============================================================
 set -euo pipefail
@@ -25,9 +24,8 @@ usage() {
 就离谱 运维统一入口
 
 用法:
-  ./ops.sh prod [参数]     生产部署（--no-pull / --no-cache / --with-web / --sync-nginx）
+  ./ops.sh prod [参数]     生产部署（--no-pull / --no-cache / --sync-nginx）
   ./ops.sh rollback        回滚到上一次成功部署的镜像
-  ./ops.sh web [参数]      构建并发布前端静态站点（--no-build 只复制已有 dist）
   ./ops.sh status          查看容器状态
   ./ops.sh logs [服务]     跟踪日志（默认全部服务）
   ./ops.sh --help          显示本帮助
@@ -35,7 +33,6 @@ usage() {
 示例:
   ./ops.sh prod                 拉代码 + 构建 + 重启 + 健康检查
   ./ops.sh prod --no-pull       跳过 git pull（本机验证）
-  ./ops.sh prod --with-web      后端部署后顺带发布前端
   ./ops.sh rollback             健康检查失败或手动回滚
 EOF
 }
@@ -73,10 +70,6 @@ case "${1:-}" in
     rollback)
         shift
         exec bash "$PROD_DIR/rollback.sh" "$@"
-        ;;
-    web)
-        shift
-        exec bash "$PROD_DIR/deploy-web.sh" "$@"
         ;;
     status)
         cmd_compose ps
