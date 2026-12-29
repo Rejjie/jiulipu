@@ -59,3 +59,20 @@ func TestParseHistoryLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTrendDays(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want int
+	}{
+		{raw: "", want: 0},
+		{raw: "abc", want: 0},
+		{raw: "30", want: 30},
+		{raw: " 7 ", want: 7},
+	}
+	for _, tc := range cases {
+		if got := parseTrendDays(tc.raw); got != tc.want {
+			t.Fatalf("parseTrendDays(%q) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+}

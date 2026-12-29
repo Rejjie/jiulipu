@@ -437,9 +437,10 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 	}
 }
 
-// commit 在单事务内写 generations 并累加 devices.total_shakes。
+// commit 在单事务内写 generations、累加 devices.total_shakes 与当日统计。
 func (sess *StorySession) commit(ctx context.Context, story string, chars int, coverage float64, startedAt time.Time) (time.Time, error) {
 	now := sess.svc.now()
+	statDate := now.In(UsageLocation).Format(dailyStatDateLayout)
 	generation := models.Generation{
 		PublicID:         sess.publicID,
 		DeviceID:         sess.req.DeviceKey,
@@ -483,6 +484,14 @@ func (sess *StorySession) commit(ctx context.Context, story string, chars int, c
 		"WHERE device_id = ?"
 	if err := tx.Exec(shakesUpdate, sess.req.ShakeCount, sess.req.DeviceKey).Error; err != nil {
 		return time.Time{}, fmt.Errorf("累加摇号次数失败: %w", err)
+	}
+
+	// 每日统计与生成记录同事务：失败生成不计数，保证卡片与趋势图口径一致。
+	const dailyStatsUpsert = "INSERT INTO device_daily_stats (device_id, stat_date, shake_count, generate_count) " +
+		"VALUES (?, ?, ?, 1) " +
+		"ON DUPLICATE KEY UPDATE shake_count = shake_count + ?, generate_count = generate_count + 1"
+	if err := tx.Exec(dailyStatsUpsert, sess.req.DeviceKey, statDate, sess.req.ShakeCount, sess.req.ShakeCount).Error; err != nil {
+		return time.Time{}, fmt.Errorf("累加每日统计失败: %w", err)
 	}
 
 	if err := tx.Commit().Error; err != nil {

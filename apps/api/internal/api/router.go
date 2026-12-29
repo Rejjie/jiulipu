@@ -41,6 +41,7 @@ func NewRouter(deps Deps) *gin.Engine {
 	apiGroup.Use(RateLimitMiddleware(deps.RateLimit))
 	apiGroup.POST("/story/stream", StoryStreamHandler(deps.Story))
 	apiGroup.GET("/history", HistoryHandler(deps.History))
+	apiGroup.GET("/history/trend", TrendHandler(deps.History))
 	apiGroup.GET("/story/:id", StoryDetailHandler(deps.Archive))
 	apiGroup.POST("/share", CreateShareHandler(deps.Archive))
 	apiGroup.GET("/share/:shareId", ShareHandler(deps.Archive))

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 
-import { fetchHistory } from '../lib/api'
+import { ActivityChart } from '../components/ActivityChart'
+import { fetchHistory, fetchTrend } from '../lib/api'
 import { getDeviceKey } from '../lib/deviceKey'
 import { formatDateTime } from '../lib/format'
-import type { HistoryItem, HistoryStats } from '../types'
+import type { HistoryItem, HistoryStats, TrendSeries } from '../types'
 
 /** 列表里最多平铺的数字个数，超出用「+n」收起。 */
 const DIGIT_PREVIEW = 12
@@ -70,6 +71,9 @@ function HistoryRow({ item }: { item: HistoryItem }) {
   )
 }
 
+/** 默认趋势范围（天），与后端默认值一致。 */
+const DEFAULT_TREND_DAYS = 30
+
 export function HistoryPage() {
   const [deviceKey] = useState(() => getDeviceKey())
   const [items, setItems] = useState<HistoryItem[]>([])
@@ -78,6 +82,10 @@ export function HistoryPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [trend, setTrend] = useState<TrendSeries | null>(null)
+  const [trendRange, setTrendRange] = useState(DEFAULT_TREND_DAYS)
+  const [trendLoading, setTrendLoading] = useState(true)
+  const [trendError, setTrendError] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -101,6 +109,27 @@ export function HistoryPage() {
       })
     return () => controller.abort()
   }, [deviceKey])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setTrendLoading(true)
+    fetchTrend(trendRange, controller.signal)
+      .then((data) => {
+        setTrend(data)
+        setTrendError(null)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTrendError('趋势没加载出来，换几天再看看')
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setTrendLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [trendRange])
 
   const handleLoadMore = async () => {
     if (nextCursor === null || loadingMore) {
@@ -159,6 +188,14 @@ export function HistoryPage() {
             最常出现数字在 {stats.topDigit.count} 条故事里出现过
           </p>
         )}
+
+        <ActivityChart
+          series={trend}
+          range={trendRange}
+          loading={trendLoading}
+          error={trendError}
+          onRangeChange={setTrendRange}
+        />
 
         {loading ? (
           <p className="rounded-2xl border border-paper/12 px-4 py-10 text-center text-sm text-paper/40">

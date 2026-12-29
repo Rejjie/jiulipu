@@ -43,3 +43,9 @@ var StoryParamsUp string
 //
 //go:embed 000005_drop_daily_usage.up.sql
 var DropDailyUsageUp string
+
+// DailyStatsUp 000008 新增设备每日摇号与生成统计表（up）。
+// 仅旧库需要执行，是否执行由 store.ApplySchema 查 information_schema 决定。
+//
+//go:embed 000008_device_daily_stats.up.sql
+var DailyStatsUp string

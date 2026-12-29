@@ -6,6 +6,7 @@ import type {
   ShareLink,
   StoryDetail,
   StoryErrorEvent,
+  TrendSeries,
 } from '../types'
 
 const DEFAULT_API_BASE = 'http://localhost:19765'
@@ -188,6 +189,13 @@ export async function fetchHistory(
     signal,
   })
   return readEnvelope<HistoryPage>(response)
+}
+
+/** GET /api/history/trend：全站近 days 天每日摇号与生成次数，日期连续补零。 */
+export async function fetchTrend(days: number, signal?: AbortSignal): Promise<TrendSeries> {
+  const params = new URLSearchParams({ days: String(days) })
+  const response = await fetch(`${apiBase}/api/history/trend?${params.toString()}`, { signal })
+  return readEnvelope<TrendSeries>(response)
 }
 
 /** GET /api/story/:id：按对外故事 ID 取完整故事。 */

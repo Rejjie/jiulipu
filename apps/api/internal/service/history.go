@@ -63,12 +63,13 @@ type HistoryPage struct {
 
 // HistoryService 只读查询设备的历史记录与累计统计，写路径不经过这里。
 type HistoryService struct {
-	db *gorm.DB
+	db  *gorm.DB
+	now func() time.Time
 }
 
 // NewHistoryService 构造历史查询服务。
 func NewHistoryService(db *gorm.DB) *HistoryService {
-	return &HistoryService{db: db}
+	return &HistoryService{db: db, now: time.Now}
 }
 
 // List 按记录倒序返回历史列表；游标为上一页最后一条的主键（不透明字符串）。

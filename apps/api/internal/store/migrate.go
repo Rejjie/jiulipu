@@ -71,7 +71,17 @@ func ApplySchema(db *gorm.DB) error {
 		return err
 	}
 	if !hasNPC {
-		return execStatements(db, migrations.GenerationPersonaUp, "000007_generation_persona.up.sql")
+		if err := execStatements(db, migrations.GenerationPersonaUp, "000007_generation_persona.up.sql"); err != nil {
+			return err
+		}
+	}
+
+	hasDailyStats, err := tableExists(db, "device_daily_stats")
+	if err != nil {
+		return err
+	}
+	if !hasDailyStats {
+		return execStatements(db, migrations.DailyStatsUp, "000008_device_daily_stats.up.sql")
 	}
 	return nil
 }

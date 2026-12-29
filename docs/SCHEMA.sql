@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS `generations` (
   `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `public_id`         CHAR(22)        NOT NULL                COMMENT '对外故事 ID（随机短 ID，用于详情与分享）',
   `device_id`         CHAR(36)        NOT NULL                COMMENT '所属设备 ID，对应 devices.device_id',
-  `digit_count`       SMALLINT UNSIGNED NOT NULL              COMMENT '本次数字个数（固定 10）',
+  `digit_count`       SMALLINT UNSIGNED NOT NULL              COMMENT '本次数字个数（7-12，随机）',
   `digits`            JSON            NOT NULL                COMMENT '数字串，保持展示顺序，如 [233,7,404]',
   `total_shakes`      INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '生成时后端累计摇号次数（权威值）',
   `total_generations` INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '生成时后端累计成功生成次数（权威值）',
@@ -55,3 +55,24 @@ CREATE TABLE IF NOT EXISTS `generations` (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = '故事生成记录';
+
+-- ---------------------------------------------------------------------------
+-- device_daily_stats：按设备、按自然日聚合的摇号与成功生成次数。
+-- 统计日为 Asia/Shanghai 自然日，由 Go 侧算好写入，不依赖 MySQL 时区。
+-- 每次成功生成在同一事务内 upsert 一行；失败生成不计入。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `device_daily_stats` (
+  `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `device_id`      CHAR(36)        NOT NULL                COMMENT '设备 ID，对应 devices.device_id',
+  `stat_date`      DATE            NOT NULL                COMMENT '统计日（Asia/Shanghai 自然日）',
+  `shake_count`    INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '当日摇号次数',
+  `generate_count` INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '当日成功生成次数',
+  `created_at`     DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+  `updated_at`     DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_device_daily_stats` (`device_id`, `stat_date`),
+  KEY `idx_daily_stats_date` (`stat_date`)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = '设备每日摇号与生成统计';

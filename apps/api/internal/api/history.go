@@ -43,6 +43,32 @@ func HistoryHandler(history *service.HistoryService) gin.HandlerFunc {
 	}
 }
 
+// TrendHandler GET /api/history/trend：全站按日摇号与成功生成次数。
+// 当前是全站口径，不按设备过滤，因此不需要设备标识。
+func TrendHandler(history *service.HistoryService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		series, err := history.Trend(c.Request.Context(), parseTrendDays(c.Query("days")))
+		if err != nil {
+			slog.Error("查询每日趋势失败",
+				"requestId", c.GetString("requestId"),
+				"error", err,
+			)
+			respondError(c, http.StatusInternalServerError, CodeInternalError, MessageInternalError)
+			return
+		}
+		respondOK(c, series)
+	}
+}
+
+// parseTrendDays 非法值交给 service 兜底为默认天数。
+func parseTrendDays(raw string) int {
+	days, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 0
+	}
+	return days
+}
+
 // parseHistoryLimit 非法值交给 service 兜底为默认条数。
 func parseHistoryLimit(raw string) int {
 	limit, err := strconv.Atoi(strings.TrimSpace(raw))

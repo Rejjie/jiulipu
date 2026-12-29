@@ -24,3 +24,8 @@ export function formatDate(iso: string | null): string {
   }
   return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())}`
 }
+
+/** `YYYY-MM-DD` → `MM-DD`；直接切片，不经过 Date，避免时区偏移。 */
+export function formatMonthDay(date: string): string {
+  return date.length >= 10 ? date.slice(5) : date
+}

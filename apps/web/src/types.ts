@@ -59,6 +59,19 @@ export interface HistoryPage {
   stats: HistoryStats
 }
 
+/** GET /api/history/trend 的单日全站统计，date 为东八区自然日。 */
+export interface TrendPoint {
+  date: string
+  shakes: number
+  generations: number
+}
+
+/** 全站每日趋势，points 按日期升序且连续，无数据日期为 0。 */
+export interface TrendSeries {
+  days: number
+  points: TrendPoint[]
+}
+
 /** GET /api/story/:id 返回的单条详情。 */
 export interface StoryDetail {
   storyId: string

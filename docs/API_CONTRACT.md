@@ -106,8 +106,8 @@ Base URL：`http://localhost:19765`（本地）；所有业务接口前缀 `/api
 
 | 字段 | 类型 | 必填 | 校验 |
 | --- | --- | --- | --- |
-| `digits` | int[] | 是 |
-| `totalShakes` | int | 是 |
+| `digits` | int[] | 是 | 长度 7–12；取值 0–9999；同一个值最多出现 2 次 |
+| `totalShakes` | int | 是 | 本次摇号次数，累加到设备快照 |
 
 > 兼容别名：`deviceKey`（`X-Device-Id` 缺失时回落）、`numbers`（`digits` 别名）、`shakeCount`（`totalShakes` 别名）。`format` 为保留字段，当前不改变响应结构。
 
@@ -163,7 +163,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `done` | `segments` |
 | `error` | `code` |
 
-- 正文格式：模型返回 JSON 信封（`story`/`digit_bindings`/`ending_type`），正文里每个输入数字必须用【】包裹并按输入顺序恰好出现一次、不得出现括号外的阿拉伯数字、180–260 字、不得解释或升华；后端强校验，任一条不满足先把缺陷回灌重试（最多 2 次），仍失败按 `CONTENT_INVALID` 处理。响应中的 `story` 与 `segments` 已去掉【】。
+- 正文格式：模型返回 JSON 信封（`beats`/`meme_used`），`beats` 条数必须等于下发的句表行数（一行一条），每条 1–2 个占位符 `※`（全篇合计等于数字个数），数字由服务端按顺序注入，正文里不出现任何数字；90–320 字、4–14 句，不得解释或升华。后端强校验，任一条不满足直接返回 `CONTENT_INVALID`，不做修补、不做重试。
 
 **客户端断开**：后端检测到连接断开须主动取消上游请求，不写成功记录。
 
@@ -217,6 +217,37 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 - `stats.totalGenerations`：该设备成功生成记录数
 - `stats.topDigit`：该设备全部成功记录中展开后出现次数最多的数字，次数降序、数值升序取第一条；无记录为 `null`
 - 无记录时 `items` 为空数组、`nextCursor` 为 `null`，不返回错误
+
+### 3.1 GET /api/history/trend
+
+全站每日摇号与成功生成次数，按东八区自然日聚合，日期连续、无数据补零。
+当前为全站口径，不按设备过滤，因此不需要设备标识。
+
+**查询参数**
+
+| 参数 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `days` | int | 30 | 回溯天数（含今天），上限 90，非法值按默认 |
+
+**响应 200**
+
+```json
+{
+  "code": "OK",
+  "message": "ok",
+  "data": {
+    "days": 7,
+    "points": [
+      { "date": "2026-12-23", "shakes": 0, "generations": 0 },
+      { "date": "2026-12-24", "shakes": 3, "generations": 1 }
+    ]
+  }
+}
+```
+
+- `points` 按日期升序且连续，长度等于 `days`
+- `shakes` / `generations` 为全站当日合计；统计日由服务端按 `Asia/Shanghai` 计算，不依赖 MySQL 时区
+- 数据来源 `device_daily_stats`，仅在成功生成事务内累加：失败生成与只摇不生成都不计入
 
 ---
 
@@ -285,7 +316,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
     "shareId": "aB3dK9mQ2xY7abcdefghij",
     "storyId": "aB3dK9mQ2xY7abcdefghij",
     "title": "就离谱 · 数字瞎编机",
-    "text": "摇出 7 个数字，得到一段「数字瞎编机」的故事：那天 233 号楼的电梯……",
+    "text": "摇出一串数字，得到一段「数字瞎编机」的故事：那天 233 号楼的电梯……",
     "url": "/#/s/aB3dK9mQ2xY7abcdefghij"
   }
 }
@@ -335,8 +366,8 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | --- | --- | --- |
 | `OK` | 200 | 成功 |
 | `INVALID_DEVICE_ID` | 400 | 设备 ID 缺失或非 UUID v4 |
-| `DIGITS_INVALID` | 400 | 数字数量不是 10 个、越界或类型不合法 |
-| `DIGITS_DUPLICATED` | 400 | 数字串存在重复项 |
+| `DIGITS_INVALID` | 400 | 数字个数不在 7–12、取值不在 0–9999 或类型不合法 |
+| `DIGITS_DUPLICATED` | 400 | 同一个数字出现超过 2 次 |
 | `RATE_LIMITED` | 429 | 请求过于频繁（IP/设备维度） |
 | `GENERATION_IN_PROGRESS` | 409 | 该设备已有生成中的请求 |
 | `STORY_NOT_FOUND` | 404 | 故事不存在 |
@@ -345,7 +376,7 @@ data: {"code":"UPSTREAM_ERROR","message":"生成服务暂时不可用，请重�
 | `INVALID_REQUEST` | 400 | 请求体缺失或格式非法 |
 | `UPSTREAM_ERROR` | 502 | DeepSeek 调用失败/超时/限流 |
 | `STREAM_ABORTED` | 499 | 客户端断开或上游流截断 |
-| `CONTENT_INVALID` | 502 | 数字未按序【】包裹、缺项或重复、括号外数字、字数越界、含解释升华、ending_type 不符 |
+| `CONTENT_INVALID` | 502 | 占位符数量与输入数字个数不符、出现阿拉伯数字、字数或句数越界、含解释升华 |
 | `INTERNAL_ERROR` | 500 | 后端内部错误/落库失败 |
 
 - 流式接口在流建立后不再使用 HTTP 状态码表达业务失败，统一用 `event: error`
