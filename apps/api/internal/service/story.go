@@ -42,11 +42,13 @@ const (
 	generationStatusFailed  = "failed"
 	// maxGenerateRetries 正文校验失败后，同一请求内最多再向上游要几次。
 	maxGenerateRetries = 0
-	promptVersion      = "v15"
+	promptVersion      = "v26"
 	publicIDLength     = 22
 	base62Alphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	// generationLockTTL 生成锁 TTL，必须大于最大生成时长，进程崩溃后自动释放。
 	generationLockTTL = 60 * time.Second
+	// recentStoryLimit 查重时读最近多少篇正文：全量看，不按设备分。
+	recentStoryLimit = 200
 )
 
 func generationLockKey(deviceKey string) string {
@@ -133,6 +135,12 @@ type StorySession struct {
 	meta             StoryMeta
 	generatorRequest services.StoryRequest
 	storyParams      services.StoryParams
+	// props 本篇句表指纹，落库后就是下次查重要避开的依据。
+	props string
+	// lineCount 下发的句表行数，校验时一条 beat 必须对一行。
+	lineCount int
+	// recent 最近正文的查重资料：句表查过一遍，成品出来再查一遍。
+	recent           *services.Recent
 	totalShakes      int
 	totalGenerations int
 	releaseLock      func()
@@ -140,7 +148,7 @@ type StorySession struct {
 	closeOnce sync.Once
 }
 
-// Prepare 完成生成锁、设备快照与提示词拼装。
+// Prepare 完成生成锁、设备快照、查重与提示词拼装。
 // 返回的错误均发生在流建立前，调用方应直接回 JSON。
 func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySession, error) {
 	releaseLock, err := s.acquireLock(ctx, req.DeviceKey)
@@ -159,15 +167,23 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 		session.Close()
 		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
 	}
+	recentRecords, err := s.recentRecords(ctx)
+	if err != nil {
+		session.Close()
+		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
+	}
+	recent := services.NewRecent(recentRecords)
 
 	totalShakes := int(device.TotalShakes) + req.ShakeCount
 
 	params := services.PickRandomStoryParams()
-	systemPrompt := services.BuildSystemPrompt()
-	userPrompt, err := services.BuildUserMessage(req.Numbers, params)
+	plan, relaxed, err := recent.Plan(req.Numbers)
 	if err != nil {
 		session.Close()
 		return nil, newStoryError(CodeInternalError, MessageInternalError, 500, err)
+	}
+	if relaxed {
+		slog.Info("句表查重放宽", "digitCount", len(req.Numbers))
 	}
 	publicID, err := newPublicID()
 	if err != nil {
@@ -179,6 +195,9 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 	session.totalShakes = totalShakes
 	session.totalGenerations = totalGenerations
 	session.storyParams = params
+	session.props = plan.Code
+	session.lineCount = len(plan.Lines)
+	session.recent = recent
 	session.meta = StoryMeta{
 		StoryID:    publicID,
 		DigitCount: len(req.Numbers),
@@ -186,11 +205,32 @@ func (s *StoryService) Prepare(ctx context.Context, req StreamRequest) (*StorySe
 	session.generatorRequest = services.StoryRequest{
 		Numbers:      req.Numbers,
 		EndingType:   params.Ending,
-		SystemPrompt: systemPrompt,
-		UserPrompt:   userPrompt,
+		SystemPrompt: plan.System,
+		UserPrompt:   plan.User,
 		Temperature:  services.StoryTemperature,
 	}
 	return session, nil
+}
+
+// recentRecords 读最近的成功正文与句表指纹，按时间倒序：查重是全量的，不按设备分。
+func (s *StoryService) recentRecords(ctx context.Context) ([]services.Record, error) {
+	var rows []models.Generation
+	err := s.db.WithContext(ctx).Select("story", "props").
+		Where("status = ? AND story IS NOT NULL", generationStatusSuccess).
+		Order("id DESC").
+		Limit(recentStoryLimit).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("读取最近正文失败: %w", err)
+	}
+	records := make([]services.Record, 0, len(rows))
+	for _, row := range rows {
+		if row.Story == nil {
+			continue
+		}
+		records = append(records, services.Record{Story: *row.Story, Code: row.Props})
+	}
+	return records, nil
 }
 
 // Meta 返回 meta 事件载荷。
@@ -207,7 +247,7 @@ func (sess *StorySession) Close() {
 	})
 }
 
-// Run 流式生成并在结束后完成校验、重试与落库。
+// Run 流式生成并在结束后做一次校验，合格才落库；不合格直接报错，不做任何兜底。
 func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (result StoryResult, err error) {
 	defer sess.Close()
 	startedAt := sess.svc.now()
@@ -216,8 +256,8 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		sess.logGeneration(coverage, err, startedAt)
 	}()
 
-	// 模型输出 JSON，前端只看到从 story 字段增量提取出的正文；
-	// ※ 在流式过程中就按顺序替换成抽到的数字，用户不会看到占位符。
+	// 模型输出 JSON，前端只看到从 beats 字段增量提取出的正文；
+	// ※ 在流式过程中就按顺序换成抽到的数字，用户不会看到占位符。
 	extractor := services.NewStoryDeltaExtractor()
 	injector := &markerInjector{numbers: sess.req.Numbers}
 	emit := func(chunk string) error {
@@ -232,91 +272,34 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 		return StoryResult{}, sess.streamFailure(ctx, streamErr, 0, startedAt)
 	}
 
-	payload, check := parseAndCheck(raw, sess.req.Numbers, sess.storyParams.Ending)
-	payload, check = sess.patchMissingMarker(payload, check)
+	payload, parseErr := services.ParseStoryPayload(raw)
+	if parseErr != nil {
+		sess.recordFailure(ctx, CodeContentInvalid, 0, startedAt)
+		return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, parseErr)
+	}
+	check := services.CheckStory(payload, sess.req.Numbers, sess.lineCount)
 	coverage = check.Coverage
-	sess.logCheckIssues(check, 0)
-	// 记录当前最优版本：重试以它为基础做最小修改，避免整篇重抽导致“打地鼠”。
-	best := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
-	if best.check.Valid() && !best.flavor.Clean() {
-		slog.Info("正文通过校验但 AI 味偏重", "generationId", sess.publicID, "score", best.flavor.Score, "issues", best.flavor.Issues)
+	sess.logCheckIssues(check)
+	if !check.Valid() {
+		sess.recordFailure(ctx, CodeContentInvalid, coverage, startedAt)
+		return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
 	}
-	candidates := []storyCandidate{best}
-	// 不合格时在同一请求内向上游非流式重试，最多 maxGenerateRetries 次。
-	// 只缺一条 beat 的 ※ 时改写那一拍；其余缺陷才整篇回灌、只要求改坏掉的那一处。
-	for attempt := 1; attempt <= maxGenerateRetries && (!best.check.Valid() || !best.flavor.Clean()); attempt++ {
-		var payload services.StoryPayload
-		var check services.StoryCheck
-		rewritten := false
-		if index := services.SingleMissingMarkerIndex(best.payload.Beats, len(sess.req.Numbers)); index >= 0 && onlyMarkerIssues(best.check) {
-			patched, patchedCheck, used, retryErr := sess.rewriteBeat(ctx, best.payload, index)
-			if retryErr != nil {
-				return StoryResult{}, sess.streamFailure(ctx, retryErr, best.check.Coverage, startedAt)
-			}
-			payload, check, rewritten = patched, patchedCheck, used
-		}
-		if !rewritten {
-			retryRequest := sess.generatorRequest
-			retryRequest.UserPrompt = correctiveUserPrompt(sess.generatorRequest.UserPrompt, best.check, best.text(), len(sess.req.Numbers), best.flavor.Issues)
-			retried, retryErr := sess.svc.generator.Generate(ctx, retryRequest)
-			if retryErr != nil {
-				return StoryResult{}, sess.streamFailure(ctx, retryErr, best.check.Coverage, startedAt)
-			}
-			payload, check = parseAndCheck(retried, sess.req.Numbers, sess.storyParams.Ending)
-			payload, check = sess.patchMissingMarker(payload, check)
-		}
-		coverage = check.Coverage
-		sess.logCheckIssues(check, attempt)
-		candidate := storyCandidate{payload: payload, check: check, flavor: services.AnalyzeFlavor(payload.Story)}
-		candidates = append(candidates, candidate)
-		if candidate.better(best) {
-			best = candidate
-		}
+	if flavor := services.AnalyzeFlavor(payload.Story); !flavor.Clean() {
+		slog.Info("正文通过校验但 AI 味偏重", "generationId", sess.publicID, "score", flavor.Score, "issues", flavor.Issues)
 	}
-	if !best.check.Valid() {
-		// 结构类缺陷按“先删多余、再合并拍”的顺序确定性修复，尽可能不让用户看到失败。
-		for _, candidate := range candidates {
-			patched := candidate.payload
-			if fixed, ok := services.RepairExtraMarkers(patched.Story, len(sess.req.Numbers)); ok {
-				patched.Story = fixed
-				patched.Beats = []string{fixed}
-			} else if fixedBeats, ok := services.RepairExtraBeats(patched.Beats, len(sess.req.Numbers)); ok {
-				patched.Beats = fixedBeats
-				patched.Story = services.JoinBeats(fixedBeats)
-			} else {
-				continue
-			}
-			patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
-			if patchedCheck.Valid() || patchedCheck.Salvageable() {
-				slog.Warn("确定性修复正文结构", "generationId", sess.publicID, "chars", patchedCheck.Chars)
-				best = storyCandidate{payload: patched, check: patchedCheck, flavor: services.AnalyzeFlavor(patched.Story)}
-				break
-			}
-		}
-	}
-	if !best.check.Valid() {
-		// 高可用优先：重试后仍不达标也照常交付，字数与缺失的数字位由兜底逻辑补齐，不把失败抛给用户。
-		slog.Warn("降级采用未完全达标的正文",
-			"generationId", sess.publicID,
-			"chars", best.check.Chars,
-			"sentences", best.check.Sentences,
-			"penalty", best.check.Penalty(),
-		)
-	}
-	payload, check = best.payload, best.check
-	coverage = check.Coverage
 
-	// 规范前置后正常不会缺拍，这里只做结构兜底，并记一条日志用于观察。
-	padded := services.PadMarkers(best.payload.Beats, len(sess.req.Numbers))
-	if services.JoinBeats(padded) != services.JoinBeats(best.payload.Beats) {
-		slog.Warn("补齐数字位", "generationId", sess.publicID, "beats", len(best.payload.Beats))
+	story := services.InsertDigits(payload.Beats, sess.req.Numbers)
+	if index := sess.recent.NearDuplicate(story); index >= 0 {
+		// 查重是全量的：只要跟最近哪一篇措辞几乎一样，这篇就不算新故事。
+		slog.Warn("新正文与历史正文雷同", "generationId", sess.publicID, "recentIndex", index)
+		sess.recordFailure(ctx, CodeContentInvalid, check.Coverage, startedAt)
+		return StoryResult{}, newStoryError(CodeContentInvalid, MessageContentInvalid, 502, nil)
 	}
-	story := services.InsertDigits(padded, sess.req.Numbers)
 	chars := services.RuneLen(story)
-	createdAt, err := sess.commit(ctx, story, chars, check.Coverage, startedAt)
-	if err != nil {
+	createdAt, commitErr := sess.commit(ctx, story, chars, check.Coverage, startedAt)
+	if commitErr != nil {
 		sess.recordFailure(ctx, CodeInternalError, check.Coverage, startedAt)
-		return StoryResult{}, newStoryError(CodeInternalError, MessageInternalError, 500, err)
+		return StoryResult{}, newStoryError(CodeInternalError, MessageInternalError, 500, commitErr)
 	}
 
 	return StoryResult{
@@ -329,123 +312,26 @@ func (sess *StorySession) Run(ctx context.Context, onDelta func(string) error) (
 	}, nil
 }
 
-// parseAndCheck 解析 JSON 信封并做正文校验；解析失败时把错误作为唯一校验问题。
-func parseAndCheck(raw string, numbers []int, ending string) (services.StoryPayload, services.StoryCheck) {
-	payload, err := services.ParseStoryPayload(raw)
-	if err != nil {
-		return payload, services.StoryCheck{Issues: []string{err.Error()}}
-	}
-	// 先归一化再校验：多写的占位符/多余的 beat 由代码收敛，避免白白重试一次。
-	payload = services.NormalizePayload(payload, len(numbers))
-	return payload, services.CheckStory(payload, numbers, ending)
-}
-
-// patchMissingMarker 只缺一条 beat 的 ※ 时先补位再判定。
-// 这类缺陷重试时模型会照抄同一处，白白多花一次上游调用；补位是确定性的，直接省掉重试。
-func (sess *StorySession) patchMissingMarker(payload services.StoryPayload, check services.StoryCheck) (services.StoryPayload, services.StoryCheck) {
-	if check.Valid() {
-		return payload, check
-	}
-	fixedBeats, ok := services.RepairSingleMissingMarker(payload.Beats, len(sess.req.Numbers))
-	if !ok {
-		return payload, check
-	}
-	patched := payload
-	patched.Beats = fixedBeats
-	patched.Story = services.JoinBeats(fixedBeats)
-	patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
-	slog.Info("补位单条缺失的 ※",
-		"generationId", sess.publicID,
-		"chars", patchedCheck.Chars,
-		"valid", patchedCheck.Valid(),
-	)
-	return patched, patchedCheck
-}
-
-// onlyMarkerIssues 判断缺陷是否只剩“某条 beat 的 ※ 数量不对”——只有这种才适合单拍重写。
-func onlyMarkerIssues(check services.StoryCheck) bool {
-	if len(check.Issues) == 0 {
-		return false
-	}
-	for _, issue := range check.Issues {
-		if !strings.Contains(issue, "个 ※") {
-			return false
-		}
-	}
-	return true
-}
-
-// rewriteBeat 只让模型重写漏写 ※ 的那一拍，其余六拍原样保留。
-// 整篇回灌时模型会把同一处缺陷照抄回来，单拍改写的输出更短、命中率更高。
-// used 为 false 表示这次改写不可用（模型没给出合规的单拍），调用方退回整篇重试。
-func (sess *StorySession) rewriteBeat(ctx context.Context, payload services.StoryPayload, index int) (services.StoryPayload, services.StoryCheck, bool, error) {
-	req := sess.generatorRequest
-	req.SystemPrompt = services.BuildBeatRepairSystemPrompt()
-	req.UserPrompt = services.BuildBeatRepairUserMessage(payload.Beats, index)
-	raw, err := sess.svc.generator.Generate(ctx, req)
-	if err != nil {
-		return payload, services.StoryCheck{}, false, err
-	}
-	beat, err := services.ParseBeatRepair(raw)
-	if err != nil {
-		slog.Warn("单拍重写解析失败，退回整篇重试", "generationId", sess.publicID, "error", err)
-		return payload, services.StoryCheck{}, false, nil
-	}
-	if services.CountPlaceholders(beat) != 1 {
-		slog.Warn("单拍重写的 ※ 数量不对，退回整篇重试",
-			"generationId", sess.publicID,
-			"markers", services.CountPlaceholders(beat),
-		)
-		return payload, services.StoryCheck{}, false, nil
-	}
-	patched := payload
-	patched.Beats = make([]string, len(payload.Beats))
-	copy(patched.Beats, payload.Beats)
-	patched.Beats[index] = beat
-	patched.Story = services.JoinBeats(patched.Beats)
-	patchedCheck := services.CheckStory(patched, sess.req.Numbers, sess.storyParams.Ending)
-	slog.Info("单拍重写补上数字位",
-		"generationId", sess.publicID,
-		"beat", index+1,
-		"chars", patchedCheck.Chars,
-		"valid", patchedCheck.Valid(),
-	)
-	return patched, patchedCheck, true, nil
-}
-
-// logCheckIssues 记录未通过的校验缺陷，便于按提示词变量回溯内容质量问题。
-func (sess *StorySession) logCheckIssues(check services.StoryCheck, attempt int) {
+// logCheckIssues 记录未通过的校验缺陷，便于按提示词版本回溯内容质量问题。
+func (sess *StorySession) logCheckIssues(check services.StoryCheck) {
 	if check.Valid() {
 		return
 	}
 	slog.Warn("正文未通过校验",
 		"generationId", sess.publicID,
-		"attempt", attempt,
 		"coverage", check.Coverage,
 		"issues", check.Issues,
+		"preview", previewRunes(check.Raw, 160),
 	)
 }
 
-// storyCandidate 一次尝试的结果，用于在多次重试之间挑出最接近合格的一版。
-type storyCandidate struct {
-	payload services.StoryPayload
-	check   services.StoryCheck
-	flavor  services.FlavorReport
-}
-
-// better 判断候选版本是否更值得交付：先看是否合格，再看 AI 味评分。
-func (c storyCandidate) better(other storyCandidate) bool {
-	if c.check.Valid() != other.check.Valid() {
-		return c.check.Valid()
+// previewRunes 截取前 n 个字符做日志预览，用于定位模型实际输出了什么。
+func previewRunes(text string, n int) string {
+	runes := []rune(text)
+	if len(runes) <= n {
+		return text
 	}
-	if c.check.Penalty() != other.check.Penalty() {
-		return c.check.Penalty() < other.check.Penalty()
-	}
-	return c.flavor.Score < other.flavor.Score
-}
-
-func (c storyCandidate) text() string {
-	return strings.TrimSpace(c.payload.Story)
+	return string(runes[:n])
 }
 
 // markerInjector 把流式文本里的占位符按出现顺序换成抽到的数字。
@@ -471,69 +357,6 @@ func (m *markerInjector) feed(text string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
-}
-
-// correctiveUserPrompt 把上一版正文与具体缺陷一起回灌，要求只改坏掉的地方。
-// 整篇重写等于重新掷骰，已合格的约束会在下一版崩掉；长度缺陷换算成“删/补一个分句”，
-// 因为模型对字数的估算极不稳定，直接抛区间只会超长与过短来回震荡。
-func correctiveUserPrompt(base string, check services.StoryCheck, previous string, expected int, flavorIssues []string) string {
-	var b strings.Builder
-	b.WriteString(base)
-	b.WriteString("\n\n【上一版正文】在它基础上做最小修改，除下面列出的问题外其余句子一字不动，不要整篇重写：\n")
-	b.WriteString(previous)
-	b.WriteString("\n\n【必须修正】上一版没有通过校验：")
-	switch {
-	case check.BeatCount < expected:
-		fmt.Fprintf(&b, "beats 只有 %d 条：补到正好 %d 条，每条一句分句、各自带一个 ※，情节按顺序往后接；", check.BeatCount, expected)
-	case check.BeatCount > expected:
-		fmt.Fprintf(&b, "beats 有 %d 条：把过场的那几条并进相邻的 beat，凑到正好 %d 条；", check.BeatCount, expected)
-	}
-	if len(check.Extra) > 0 {
-		fmt.Fprintf(&b, "正文出现了阿拉伯数字 %s：全部改成 ※，正文里一个数字都不许有；", joinInts(check.Extra))
-	}
-	for _, issue := range check.Issues {
-		// beats 数量、字数与句数都已换算成上面的可执行指令，这里不再重复抛区间。
-		if strings.Contains(issue, "beats 有") || strings.Contains(issue, "正文出现了阿拉伯数字") {
-			continue
-		}
-		if strings.HasPrefix(issue, "正文 ") && (strings.Contains(issue, " 字，要求") || strings.Contains(issue, " 句，要求")) {
-			continue
-		}
-		b.WriteString(issue)
-		b.WriteString("；")
-	}
-	switch {
-	case check.Chars > services.StoryMaxRunes:
-		// 模型不会数字数，只给“越界多少字”没用；直接点名删哪一句，可执行且不会删过头。
-		fmt.Fprintf(&b, "正文 %d 字，超了 %d 字：直接把倒数第二句整句删掉（它通常不含 ※）；若它含 ※，就删倒数第三句，其余句子一字不动；",
-			check.Chars, check.Chars-services.StoryMaxRunes)
-	case check.Chars < services.StoryMinRunes:
-		fmt.Fprintf(&b, "正文 %d 字，差 %d 字：在升级段补一个动作分句（约 20-30 字），不要加形容词；",
-			check.Chars, services.StoryMinRunes-check.Chars)
-	}
-	if check.Sentences > services.StoryMaxSentences {
-		fmt.Fprintf(&b, "上一版 %d 句太碎：把相邻短句用逗号合并成 5-6 句；", check.Sentences)
-	}
-	if check.Sentences < services.StoryMinSentences {
-		fmt.Fprintf(&b, "上一版只有 %d 句，被写成了一个超长句：在原来的句号处断成 5-6 句，不要改写内容；", check.Sentences)
-	}
-	if len(flavorIssues) > 0 {
-		b.WriteString("\n\n【去 AI 味】上一版格式已经合格，但读起来像模板，请只改这些地方，结构不要动：")
-		for _, issue := range flavorIssues {
-			b.WriteString(issue)
-			b.WriteString("；")
-		}
-	}
-	fmt.Fprintf(&b, "输出仍是合法 JSON，beats 必须正好 %d 条、每条一个 ※，其余内容只改上面提到的地方，正文不许出现任何数字。", expected)
-	return b.String()
-}
-
-func joinInts(values []int) string {
-	parts := make([]string, len(values))
-	for i, value := range values {
-		parts[i] = strconv.Itoa(value)
-	}
-	return strings.Join(parts, "、")
 }
 
 // logGeneration 输出生成结果的结构化日志：只含 generationId/耗时/coverage/status，
@@ -602,6 +425,7 @@ func (sess *StorySession) recordFailure(ctx context.Context, code string, covera
 		Twist:            sess.storyParams.Twist,
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
+		Style:            sess.storyParams.Line,
 		NPC:              sess.storyParams.NPC,
 		Props:            sess.storyParams.Props,
 		Opening:          sess.storyParams.Opening,
@@ -633,8 +457,9 @@ func (sess *StorySession) commit(ctx context.Context, story string, chars int, c
 		Twist:            sess.storyParams.Twist,
 		EndingType:       sess.storyParams.Ending,
 		MemeDensity:      sess.storyParams.MemeDensity,
+		Style:            sess.storyParams.Line,
 		NPC:              sess.storyParams.NPC,
-		Props:            sess.storyParams.Props,
+		Props:            sess.props,
 		Opening:          sess.storyParams.Opening,
 		LatencyMs:        uint32(time.Since(startedAt).Milliseconds()),
 		CreatedAt:        now,

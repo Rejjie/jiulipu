@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -47,16 +49,49 @@ func NewRouter(deps Deps) *gin.Engine {
 	return router
 }
 
-// corsMiddleware 只放行 CORS_ORIGIN 白名单，不支持通配 *。
+// corsMiddleware 放行两类来源：
+//  1. CORS_ORIGIN 里显式配置的来源（线上域名等）；
+//  2. 任意回环地址（localhost / 127.0.0.1 / [::1]，端口不限）。
+//
+// 前端经容器内 nginx 用 /api 相对路径请求，逻辑上是同源，但浏览器 POST 一定带 Origin 头，
+// gin 的 CORS 中间件仍会校验一次。把回环地址整体放行，换端口就不用再改白名单。
 func corsMiddleware(origins []string) gin.HandlerFunc {
+	allowed := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		if trimmed := strings.TrimSpace(origin); trimmed != "" {
+			allowed[trimmed] = struct{}{}
+		}
+	}
 	return cors.New(cors.Config{
-		AllowOrigins:     origins,
+		AllowOriginFunc: func(origin string) bool {
+			if _, ok := allowed[origin]; ok {
+				return true
+			}
+			return isLoopbackOrigin(origin)
+		},
 		AllowMethods:     []string{"GET", "POST", "OPTIONS"},
 		AllowHeaders:     []string{"Content-Type", "X-Device-Id"},
 		ExposeHeaders:    []string{RequestIDHeader},
 		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	})
+}
+
+// isLoopbackOrigin 判断来源是否为本机回环地址，端口不限；非 http/https 一律不放行。
+func isLoopbackOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // requestIDMiddleware 透传或生成 X-Request-Id。

@@ -1,10 +1,12 @@
-/** 每篇故事固定的数字个数，与后端 services.DigitsPerStory 保持一致。 */
-export const DIGITS_PER_STORY = 7
+/** 数字串长度区间，与后端 services.MinDigitsPerStory / MaxDigitsPerStory 保持一致。 */
+export const MIN_DIGITS = 7
+export const MAX_DIGITS = 12
 
 /**
- * 梗数字池：全部落在 1–120 区间，命中后由故事引擎绑定成动作。
+ * 梗数字池：自带语义的数字，命中后由故事引擎绑成动作。
+ * 82 是年份与酒，250 是骂人的量，502 是胶水，998 是报警与急诊，520/1314 是谐音，1945 是年份。
  */
-const MEME_POOL = [66, 88, 99, 23, 42, 52, 77, 96] as const
+const MEME_POOL = [82, 250, 502, 998, 520, 1314, 1945] as const
 
 /** 每串梗数字最多命中 2 个。 */
 const MEME_COUNT = 2
@@ -12,8 +14,8 @@ const MEME_COUNT = 2
 /** 极端值出现概率：区间两端各最多 1 个。 */
 const EXTREME_CHANCE = { min: 0.35, max: 0.35 }
 
-const MIN_VALUE = 1
-const MAX_VALUE = 120
+const MIN_VALUE = 0
+const MAX_VALUE = 9999
 
 type Rng = () => number
 
@@ -33,15 +35,17 @@ function shuffle<T>(list: readonly T[], rng: Rng): T[] {
 }
 
 /**
- * 生成一整串数字：梗数字 + 区间端点 + 随机补足，固定 10 个且互不重复，最后整体打散。
- * 范围 1–120，与 docs/数字串生成故事.md 的调度指令一致。
+ * 生成一整串数字：每次随机 7–12 个，梗数字 + 极端值 + 一个四位数 + 一个两三位数，最后整体打散。
+ * 四位数负责把“房号/年份/金额”这类大尺子带进来，小数字负责“岁/斤/块”这类小尺子，
+ * 两把尺子同时在场，故事才有量级可跳。全部互不重复。
  */
 export function generateDigits(rng: Rng = Math.random): number[] {
+  const total = randInt(rng, MIN_DIGITS, MAX_DIGITS)
   const values: number[] = []
   const used = new Set<number>()
 
   const seed = (value: number) => {
-    if (used.has(value)) {
+    if (used.has(value) || values.length >= total) {
       return
     }
     used.add(value)
@@ -59,7 +63,10 @@ export function generateDigits(rng: Rng = Math.random): number[] {
     seed(MAX_VALUE)
   }
 
-  while (values.length < DIGITS_PER_STORY) {
+  seed(randInt(rng, 1000, 9999))
+  seed(randInt(rng, 10, 999))
+
+  while (values.length < total) {
     seed(randInt(rng, MIN_VALUE, MAX_VALUE))
   }
 

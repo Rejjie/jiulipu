@@ -5,7 +5,7 @@ import { ResultSection } from '../components/ResultSection'
 import { StoryPanel } from '../components/StoryPanel'
 import { ApiError, streamStory } from '../lib/api'
 import { getDeviceKey } from '../lib/deviceKey'
-import { DIGITS_PER_STORY, generateDigits } from '../lib/digits'
+import { MAX_DIGITS, MIN_DIGITS, generateDigits } from '../lib/digits'
 import { track } from '../lib/track'
 import type { MetaEvent, Phase, Segment, StoryCardData } from '../types'
 
@@ -54,7 +54,10 @@ export function HomePage() {
   const busy = phase === 'rolling' || phase === 'generating'
 
   const canShake = !busy
-  const canGenerate = (phase === 'rolled' || phase === 'failed') && digits.length === DIGITS_PER_STORY
+  const canGenerate =
+    (phase === 'rolled' || phase === 'failed') &&
+    digits.length >= MIN_DIGITS &&
+    digits.length <= MAX_DIGITS
 
   const runGenerate = useCallback(
     async (sourceDigits: number[]) => {
@@ -191,7 +194,9 @@ export function HomePage() {
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-paper/35">
-                {digits.length > 0 ? `已摇出 ${digits.length} 个` : `${DIGITS_PER_STORY} 个数字`}
+                {digits.length > 0
+                  ? `已摇出 ${digits.length} 个`
+                  : `${MIN_DIGITS}–${MAX_DIGITS} 个数字`}
               </h2>
               <button
                 type="button"

@@ -8,13 +8,15 @@ import (
 // FlavorThreshold 去 AI 味阈值：评分达到该值就触发一次针对性重写。
 const FlavorThreshold = 20
 
-// flavorBannedWords 套路词：命中一次扣 10 分，见 docs/PROMPT_SPEC.md 规则 13。
+// flavorBannedWords 套路词：命中一次扣 10 分。
+// “突然/猛地/简直”已移出：荒诞故事靠它们推进动作，禁掉只会把句子写软。
 var flavorBannedWords = []string{
-	"突然", "忽然", "猛地", "别急", "别慌", "别紧张", "说真的",
-	"不得不说", "总之", "说到底", "这一切", "让人意想不到", "简直", "离谱到", "太魔幻了",
+	"忽然", "别急", "别慌", "别紧张", "说真的",
+	"不得不说", "总之", "说到底", "这一切", "让人意想不到", "离谱到", "太魔幻了",
 }
 
-// flavorFillerWords 万能形容词：命中一次扣 5 分。
+// flavorFillerWords 万能形容词：命中一次扣 2 分。
+// 荒诞靠具体细节，但这几个词本身不算罪，重罚会把“气死了”“好险”这类口语也一起削平。
 var flavorFillerWords = []string{"非常", "特别", "超级", "极其", "完全", "十分", "真的"}
 
 // flavorDocumentPhrases 条款腔：说明书写多了会读成同一套，超过 2 处扣分。
@@ -48,7 +50,7 @@ func AnalyzeFlavor(story string) FlavorReport {
 		fillerCount += strings.Count(story, word)
 	}
 	if fillerCount > 0 {
-		report.Score += fillerCount * 5
+		report.Score += fillerCount * 2
 		report.Issues = append(report.Issues, fmt.Sprintf("出现 %d 个万能形容词，改成可验证的细节", fillerCount))
 	}
 
@@ -70,14 +72,15 @@ func AnalyzeFlavor(story string) FlavorReport {
 		}
 	}
 
-	if countRune(story, '！') > 1 || countRune(story, '!') > 1 {
+	// 感叹号：一两声是表演，连着三个才是失控。
+	if countRune(story, '！') > 2 || countRune(story, '!') > 2 {
 		report.Score += 5
-		report.Issues = append(report.Issues, "感叹号超过 1 个，全部改成句号")
+		report.Issues = append(report.Issues, "感叹号超过 2 个，多余的改成句号")
 	}
 
 	if hasLongSentencePair(story) {
 		report.Score += 10
-		report.Issues = append(report.Issues, "有两句连着超过 45 字，把其中一句拆短")
+		report.Issues = append(report.Issues, "有两句连着超过 60 字，把其中一句拆短")
 	}
 
 	return report
@@ -88,12 +91,12 @@ func countRune(story string, target rune) int {
 	return strings.Count(story, string(target))
 }
 
-// hasLongSentencePair 判断是否出现“连续两句都超过 45 字”。
-// 字数政策放宽到每条 beat 26-34 字后，30 字以上的句子是常态，这里只抓真正拖沓的。
+// hasLongSentencePair 判断是否出现“连续两句都超过 60 字”。
+// 句长政策放宽到 16-28 字后，30-40 字的长句是荒诞加码的正常代价，这里只抓真正拖沓的。
 func hasLongSentencePair(story string) bool {
 	long := 0
 	for _, sentence := range splitOnSentenceEnd(story) {
-		if RuneLen(sentence) > 45 {
+		if RuneLen(sentence) > 60 {
 			long++
 			if long >= 2 {
 				return true

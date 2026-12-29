@@ -36,10 +36,8 @@ func TestBuildSegmentsSplitsTextAndNumbers(t *testing.T) {
 }
 
 func TestBuildSegmentsCoversMockStory(t *testing.T) {
-	raw, err := NewMockGenerator(false).Generate(context.Background(), StoryRequest{
-		Numbers:    testNumbers,
-		EndingType: storyEndings[0],
-	})
+	req, _ := planRequest(t, testNumbers)
+	raw, err := NewMockGenerator(false).Generate(context.Background(), req)
 	if err != nil {
 		t.Fatalf("构造 mock 故事失败: %v", err)
 	}
