@@ -156,6 +156,18 @@ info "镜像构建完成"
 
 # ----- Step 4: 重启容器 -----
 step "Step 4: 重启容器"
+# 兼容旧部署：早期 compose 项目名取目录名 prod，与共享宿主机上其它项目重名且
+# 与 --remove-orphans 组合有误删风险；现改为显式 project=jiulipu。旧标签的容器
+# 会与新容器同名冲突，这里先移除一次，交由新项目接管。
+for name in jiulipu-api jiulipu-web; do
+    if docker ps -a --format '{{.Names}}' | grep -qx "$name"; then
+        project_label="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$name" 2>/dev/null || true)"
+        if [[ "$project_label" != "jiulipu" ]]; then
+            warn "检测到旧项目名容器 $name（project=${project_label:-无}），移除后由新项目接管"
+            docker rm -f "$name" >/dev/null
+        fi
+    fi
+done
 $COMPOSE_EXEC up -d --remove-orphans
 
 # ----- Step 5: 健康检查 -----
